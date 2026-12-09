@@ -1,6 +1,6 @@
 {
-  "appId": "com.cambiaesto.finanzas",
-  "appName": "Mis Finanzas",
+  "appId": "com.jepr.finanzas",
+  "appName": "Finanzas",
   "webDir": "www",
   "backgroundColor": "#020617"
 }
