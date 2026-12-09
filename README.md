@@ -22,7 +22,11 @@ La app está diseñada para Colombia: usa el formato de números colombiano (pun
 ├── index.html       — Estructura HTML de todas las vistas y modales
 ├── app.js           — Toda la lógica de la aplicación (sin dependencias externas)
 ├── styles.css       — Estilos visuales (tema oscuro, responsive)
-└── manifest.json    — Configuración PWA para instalación en celular
+├── manifest.json    — Configuración PWA para instalación en celular
+├── sw.js            — Service worker (modo sin conexión)
+├── libs/            — Chart.js y jsPDF guardados localmente (funcionan sin internet)
+├── package.json, capacitor.config.json, scripts/ — Empaquetado como APK
+└── .github/workflows/build-apk.yml — Construye el APK al publicar un release
 ```
 
 La aplicación no tiene backend. Todo se guarda en el `localStorage` del navegador. Los datos se pueden exportar e importar en formato JSON para respaldo o migración entre dispositivos.
@@ -153,6 +157,60 @@ Sección educativa con 10 consejos prácticos anclados al contexto colombiano:
 
 ---
 
+## Novedades de la versión 2
+
+### Guía de bienvenida
+La primera vez que entras, la app explica los **3 pasos para hacerte responsable de tu dinero**: *Reconocer* (anotar a dónde va), *Mirar a futuro* (proyecciones y metas) y *Planificar* (organizar el mes). Insiste en ir paso a paso para crear el hábito sin cansarse por la novedad. Se puede releer desde el menú ☰ → "Guía de bienvenida". Quienes ya tenían datos no la ven automáticamente.
+
+### Resumen
+- El gráfico de gastos **arranca en el mes actual** (puedes elegir otro mes o "Todos").
+- Si tienes metas de ahorro, el Resumen muestra **Ahorrado** y **Disponible**.
+- En **Ver detalle** de ingresos aparece también el bloque **Ahorro**.
+
+### Metas de ahorro (menú ☰)
+- Crea varias metas pequeñas; cada una tiene **hitos automáticos** (10 %, 25 %, 50 %, 75 % y 100 %).
+- Cada aporte recibe un agradecimiento sobrio y se muestra el avance.
+- **Ahorrar no resta de tu balance**: es dinero que apartas. Disponible = Balance − Ahorrado.
+- Al registrar un egreso puedes elegir **Cargar a → Ahorro: «meta»**. Si la meta aún no está completa, la app pregunta si estás seguro y el avance de la meta baja. Si borras ese egreso, el ahorro vuelve a la meta.
+
+### Reportes financieros (menú ☰)
+- Reporte **mensual** y **semestral** (calendario: ene–jun / jul–dic): ingresos, egresos, balance, dónde más gastaste (categorías), en qué gastaste más (títulos), mayor gasto, comparación con el período anterior y observaciones.
+- **Descarga en PDF**.
+- Cada mes nuevo, la app te recomienda ver el reporte con un banner destacado y un punto de aviso en el menú. En la app Android puedes activar además una **notificación el día 1 de cada mes**.
+- Es un informe orientativo con tus datos; **no es un documento tributario**.
+
+### Consejos con juego
+La sección Consejos ahora tiene una **máquina de consejos**: 1 giro al día (sin dinero de por medio) que desbloquea un consejo nuevo. Hay una colección con los consejos descubiertos y los que faltan. Los consejos nuevos citan su fuente (ley, libro o artículo académico).
+
+### Alertas de endeudamiento
+Al registrar una deuda que tú debes pagar (*Me prestaron* / *Debo*) y al usar la Calculadora de Deuda, la app compara tus cuotas mensuales con tus ingresos y **avisa si superan el 30 %** (advertencia, no bloquea). Para las deudas del módulo Deudas, indica el *plazo estimado* para que se pueda calcular.
+
+### Deudas: "Cargar a"
+- Al registrar una deuda de tipo **Presté**, puedes elegir de qué ingreso (o de qué ahorro) sale el dinero. Así el **Detalle de Ingresos** siempre coincide con tu balance.
+- En las deudas que tú pagas (**Debo** / **Me prestaron**), cada abono tiene el mismo selector "Cargar a".
+- Si antes de esta mejora ya tenías préstamos o pagos que no se descontaron de tus ingresos, el Detalle de Ingresos muestra un aviso con el botón **Corregir ahora** (tu balance total no cambia).
+
+### Filtros
+- Botón **Borrar estos N** para eliminar todos los movimientos de los resultados, con **doble confirmación**.
+- Al borrar un movimiento, los resultados se actualizan al instante.
+
+---
+
+## 🤖 Generar el APK (Android)
+El proyecto incluye un flujo de GitHub Actions (`.github/workflows/build-apk.yml`) que construye el APK con Capacitor y lo adjunta al **release**:
+
+1. Sube todos los archivos del proyecto al repositorio (incluidos `package.json`, `capacitor.config.json`, `scripts/`, `libs/` y los íconos `icon-192.png` / `icon-512.png`).
+2. Cambia `appId` en `capacitor.config.json` por uno tuyo (ej. `com.tunombre.finanzas`).
+3. En GitHub: **Releases → Draft a new release**, crea una etiqueta (ej. `v2.0`) y pulsa **Publish release**.
+4. En la pestaña **Actions** verás "Construir APK". Al terminar (unos minutos), el APK aparece en los *Assets* del release.
+5. Descárgalo en el celular e instálalo (permite "instalar apps de origen desconocido").
+
+Sin configurar nada más, el APK se firma con la clave de depuración (se instala igual). Para un APK firmado con tu propia clave, agrega estos *Secrets* en el repositorio: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+> La app instalada como APK guarda sus datos aparte de la versión web. Para pasar tus datos: **Exportar** en la web e **Importar** en el APK.
+
+---
+
 ## 📱 Instalación como PWA
 
 La app puede instalarse en Android como si fuera una aplicación nativa:
@@ -182,7 +240,9 @@ Una vez instalada funciona sin conexión a internet.
 | HTML5 | Estructura de la interfaz |
 | CSS3 | Diseño visual, animaciones, tema oscuro |
 | JavaScript (Vanilla) | Toda la lógica, sin frameworks |
-| Chart.js (CDN) | Gráficas de gastos |
+| Chart.js (local) | Gráficas de gastos |
+| jsPDF (local) | Reportes en PDF |
+| Capacitor | Empaquetado como APK |
 | localStorage | Persistencia de datos |
 | Service Worker | Soporte offline (PWA) |
 | Web App Manifest | Instalación como app nativa |

@@ -20,9 +20,12 @@ db.debts.forEach(d => {
   }
 });
 
+ensureDBDefaults(); // v2: valores por defecto de los datos nuevos
+
 let currentDate = new Date();
 let chart;
 let chartType = 'pie';
+let chartMonthInitialized = false; // v2: el gráfico arranca en el mes actual
 let selectedDay = null;
 let calendarMode = db.calendarMode || 'diario';
 
@@ -53,6 +56,8 @@ function saveDB() {
   updateIncomeSelect();
   renderSummaryCards();
   populateCategorySelects();
+  renderSavingsGoals();   // v2
+  renderReportBanner();   // v2
 }
 
 function formatDate(dateStr) {
@@ -112,6 +117,16 @@ function updateIncomeSelect() {
       select.appendChild(option);
     }
   });
+  // v2: usar ahorros de una meta
+  (db.savingsGoals || []).forEach(g => {
+    if (g.saved > 0) {
+      const option = document.createElement('option');
+      option.value = 'goal-' + g.id;
+      option.textContent = `💰 Ahorro: ${g.name} ($${formatNumber(g.saved)})`;
+      select.appendChild(option);
+    }
+  });
+  updateDebtIncomeSelect(); // v2: mismo selector en el formulario de deudas
 }
 
 function toggleIncomeSelect() {
@@ -172,6 +187,7 @@ function renderSummaryCards() {
         <div style="color:#fbbf24;font-size:1.3rem;font-weight:700;">$${formatNumber(totalDebo)}</div>
       </div>
     </div>`;
+  container.innerHTML += savingsSummaryHTML(); // v2: ahorrado / disponible
 }
 
 // ============================================================
@@ -204,13 +220,29 @@ function addMovement() {
     subCategoryId: movSubCat ? movSubCat.value : ''
   };
 
+  // v2: cargo a ahorros (metas). Se valida ANTES de tocar fondos o balances.
+  let savingsGoal = null;
+  if (movType.value === 'egreso' && incomeSourceSelect && String(incomeSourceSelect.value).startsWith('goal-')) {
+    savingsGoal = (db.savingsGoals || []).find(g => String(g.id) === String(incomeSourceSelect.value).slice(5));
+    if (!savingsGoal) { showToast('No encontré esa meta de ahorro.', 'error'); return; }
+    if (amount > savingsGoal.saved + 0.005) {
+      alert(`La meta «${savingsGoal.name}» solo tiene $${formatNumber(savingsGoal.saved)} ahorrados. Elige otra fuente o un monto menor.`);
+      return;
+    }
+    if (!isGoalAchieved(savingsGoal)) {
+      const pct = Math.floor(goalPct(savingsGoal));
+      const after = Math.floor(((savingsGoal.saved - amount) / savingsGoal.target) * 100);
+      if (!confirm(`¿Seguro que quieres usar tus ahorros de «${savingsGoal.name}»?\n\nAún no completas esta meta (llevas $${formatNumber(savingsGoal.saved)} de $${formatNumber(savingsGoal.target)}, ${pct}%).\nSi continúas, tu avance bajará a ${Math.max(0, after)}%.`)) return;
+    }
+  }
+
   if (movType.value === 'egreso') {
     let remainingAmount = amount;
     let fundsUsed = [];
     let primaryFund = null;
     let availableFunds = db.incomeFunds.filter(f => f.remaining > 0);
 
-    if (incomeSourceSelect && incomeSourceSelect.value) {
+    if (incomeSourceSelect && incomeSourceSelect.value && !String(incomeSourceSelect.value).startsWith('goal-')) {
       const selectedId = parseInt(incomeSourceSelect.value);
       const selectedFund = db.incomeFunds.find(f => f.id === selectedId);
       if (selectedFund && selectedFund.remaining > 0) {
@@ -251,6 +283,12 @@ function addMovement() {
     }
   }
 
+  if (savingsGoal) { // v2
+    movement.savingsGoalId = savingsGoal.id;
+    movement.savingsUsed = amount;
+    applyGoalUse(savingsGoal, movement);
+  }
+
   db.movements.push(movement);
 
   if (movType.value === 'ingreso') {
@@ -263,6 +301,9 @@ function addMovement() {
   }
 
   saveDB();
+  if (savingsGoal) {
+    showToast(`Se descontaron $${formatNumber(amount)} de «${savingsGoal.name}». Ahora llevas $${formatNumber(savingsGoal.saved)} de $${formatNumber(savingsGoal.target)} (${Math.floor(goalPct(savingsGoal))}%).`, 'info', 7000);
+  }
 
   movTitle.value = '';
   movDesc.value = '';
@@ -326,7 +367,7 @@ function editMovement(id) {
   if (calendarMode === 'diario') selectDay(mov.date);
 }
 
-function deleteMovement(id, confirmDelete = true) {
+function deleteMovement(id, confirmDelete = true, skipSave = false) {
   if (confirmDelete && !window.confirm('¿Estás seguro de eliminar este movimiento?')) return;
   const index = db.movements.findIndex(m => m.id === id);
   if (index !== -1) {
@@ -335,13 +376,17 @@ function deleteMovement(id, confirmDelete = true) {
       const fund = db.incomeFunds.find(f => f.id === mov.incomeSourceId);
       if (fund) fund.remaining += mov.amount;
     }
+    if (mov.savingsGoalId) restoreGoalUse(mov); // v2: devolver lo usado de la meta
     if (mov.type === 'ingreso') {
       const fi = db.incomeFunds.findIndex(f => f.id === mov.id);
       if (fi !== -1) db.incomeFunds.splice(fi, 1);
     }
     db.movements.splice(index, 1);
-    saveDB();
-    if (selectedDay) showDayMovements(selectedDay);
+    if (!skipSave) {
+      saveDB();
+      if (selectedDay) showDayMovements(selectedDay);
+      refreshFilterIfVisible(); // v2: los filtros se actualizan al instante
+    }
   }
 }
 
@@ -882,9 +927,17 @@ function renderChart() {
     data[key] = (data[key] || 0) + m.amount;
   });
 
+  const emptyMsg = document.getElementById('chartEmptyMsg'); // v2
+  if (emptyMsg) {
+    emptyMsg.style.display = Object.keys(data).length === 0 ? 'block' : 'none';
+    emptyMsg.textContent = selectedMonth
+      ? 'Aún no hay gastos en este mes. Cada gasto que anotes aparecerá aquí.'
+      : 'Aún no hay gastos registrados.';
+  }
   if (chart) chart.destroy();
   const canvas = document.getElementById('expensesChart');
   if (!canvas) return;
+  if (typeof Chart === 'undefined') return; // v2: sin librería no se rompe la app
   const ctx = canvas.getContext('2d');
   const colors = ['#ef4444','#3b82f6','#22c55e','#f59e0b','#8b5cf6','#ec4899','#14b8a6','#f97316','#6366f1','#10b981','#e11d48','#0ea5e9','#84cc16','#d97706','#7c3aed'];
   chart = new Chart(ctx, {
@@ -914,7 +967,9 @@ function toggleChartType() {
 function populateMonthSelect() {
   const monthSelect = document.getElementById('chartMonthSelect');
   if (!monthSelect) return;
-  const months = new Set();
+  const prevSelected = monthSelect.value; // v2
+  const currentKey = todayLocalISO().slice(0, 7);
+  const months = new Set([currentKey]); // v2: el mes actual siempre aparece
   db.movements.forEach(m => { if (m.type === 'egreso') months.add(m.date.slice(0, 7)); });
   while (monthSelect.options.length > 1) monthSelect.remove(1);
   Array.from(months).sort().reverse().forEach(month => {
@@ -925,6 +980,13 @@ function populateMonthSelect() {
     option.text = date.toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
     monthSelect.appendChild(option);
   });
+  // v2: la primera vez empieza en el mes actual; después respeta lo que elija la persona
+  if (!chartMonthInitialized) {
+    monthSelect.value = currentKey;
+    chartMonthInitialized = true;
+  } else if (Array.from(monthSelect.options).some(o => o.value === prevSelected)) {
+    monthSelect.value = prevSelected;
+  }
 }
 
 // ============================================================
@@ -1007,6 +1069,7 @@ function showIncomeDetails() {
       });
     }
   }
+  detailList.innerHTML = debtReconcileNoticeHTML() + detailList.innerHTML + savingsDetailHTML(); // v2: aviso de corrección + Ahorro
   modal.style.display = 'flex';
 }
 
@@ -1052,6 +1115,25 @@ function addDebt() {
     }
   }
 
+  // v2: advertencia de endeudamiento (cuotas > 30 % de los ingresos)
+  let paymentMonths = 0;
+  if (cat === 'mePrestaron' || cat === 'debo') {
+    const planEl = document.getElementById('debtPlanMonths');
+    paymentMonths = (hasInterest && termMonths > 0) ? termMonths : (planEl ? (parseInt(planEl.value) || 0) : 0);
+    if (paymentMonths > 0) {
+      const ev = evaluateDebtLoad(totalWithInterest / paymentMonths);
+      if (!ev.income) {
+        showToast('Registra tus ingresos en el Calendario para que pueda avisarte si tus deudas superan el 30% recomendado.', 'info', 7000);
+      } else if (ev.over) {
+        if (!confirm(`⚠️ Ojo con tu nivel de endeudamiento\n\n${debtLoadMessage(ev)}\n\nLo recomendado es que las cuotas no pasen del 30% de tus ingresos.\n\n¿Quieres registrar esta deuda de todos modos?`)) return;
+      } else {
+        showToast(`Con esta deuda tus cuotas serían el ${(ev.ratio * 100).toFixed(1).replace('.', ',')}% de tus ingresos mensuales (recomendado: hasta 30%).`, 'ok', 6500);
+      }
+    } else {
+      showToast('No indicaste un plazo, así que no pude calcular cómo afecta tu nivel de endeudamiento.', 'info', 6500);
+    }
+  }
+
   const d = {
     id: Date.now(),
     debtCategory: cat,
@@ -1061,17 +1143,26 @@ function addDebt() {
     principal: amount,
     date, remaining: totalWithInterest,
     hasInterest, interestRate, interestPeriod, interestType, termMonths,
+    paymentMonths,
     categoryId: (document.getElementById('debtCategory')?.value || ''),
     subCategoryId: (document.getElementById('debtSubCategory')?.value || '')
   };
+
+  // v2: "Cargar a" — el dinero prestado también sale de tus fondos de ingreso
+  let loanMovement = null;
+  if (cat === 'presto') {
+    loanMovement = { id: Date.now() + 1, date, type: 'egreso', title: `Préstamo: ${title}`, desc, amount, fromDebt: true };
+    const srcEl = document.getElementById('debtIncomeSource');
+    if (!chargeExpenseToSource(loanMovement, srcEl ? srcEl.value : '', false)) return; // cancelado: no se guarda nada
+  }
 
   db.debts.push(d);
 
   // Only create movement for presto/mePrestaron (money actually moves)
   if (cat === 'presto') {
-    db.movements.push({ id: Date.now() + 1, date, type: 'egreso', title: `Préstamo: ${title}`, desc, amount });
+    db.movements.push(loanMovement);
   } else if (cat === 'mePrestaron') {
-    db.movements.push({ id: Date.now() + 1, date, type: 'ingreso', title: `Prestado: ${title}`, desc, amount });
+    db.movements.push({ id: Date.now() + 1, date, type: 'ingreso', title: `Prestado: ${title}`, desc, amount, fromDebt: true });
   }
   // meDeben / debo: no movement yet, money moves when paid/pay
 
@@ -1079,6 +1170,8 @@ function addDebt() {
   ['debtPerson','debtTitle','debtDesc','debtAmount'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('debtDate').value = '';
   document.getElementById('debtHasInterest').checked = false;
+  const planReset = document.getElementById('debtPlanMonths'); if (planReset) planReset.value = ''; // v2
+  const srcReset = document.getElementById('debtIncomeSource'); if (srcReset) srcReset.value = ''; // v2
   toggleInterestFields();
 }
 
@@ -1088,6 +1181,11 @@ function toggleInterestFields() {
   const show = hasInterest && (cat === 'presto' || cat === 'mePrestaron');
   document.getElementById('interestFields').style.display = show ? 'block' : 'none';
   if (show) updateInterestPreview();
+  // v2: plazo estimado (para calcular el endeudamiento) en deudas que yo debo pagar
+  const planWrap = document.getElementById('debtPlanWrap');
+  if (planWrap) planWrap.style.display = (cat === 'mePrestaron' || cat === 'debo') ? 'block' : 'none';
+  const srcWrap = document.getElementById('debtIncomeSourceWrap'); // v2: "Cargar a" solo si yo presto
+  if (srcWrap) srcWrap.style.display = (cat === 'presto') ? 'block' : 'none';
 }
 
 function updateInterestPreview() {
@@ -1177,6 +1275,10 @@ function renderDebtItem(d, originalIndex, cat, color) {
 
   const payVerb = (cat === 'presto' || cat === 'meDeben') ? 'Cobrar abono' : 'Abonar pago';
   const payAllVerb = (cat === 'presto' || cat === 'meDeben') ? 'Cobrar todo' : 'Pagar todo';
+  // v2: cuando yo pago (Debo / Me prestaron) puedo elegir de dónde sale el dinero
+  const payFromHTML = (cat === 'debo' || cat === 'mePrestaron')
+    ? `<select id="payFrom${originalIndex}" aria-label="Cargar a" style="width:100%;margin:0 0 0.5rem;padding:0.4rem;font-size:0.85rem;">${debtSourceOptionsHTML()}</select>`
+    : '';
 
   debtList.innerHTML += `
     <div class="card debt-item" data-index="${originalIndex}" data-type="${cat}" style="border-left:4px solid ${color};">
@@ -1201,6 +1303,7 @@ function renderDebtItem(d, originalIndex, cat, color) {
         <div style="width:${pct}%;background:${color};height:100%;border-radius:999px;"></div>
       </div>
       <div style="font-size:0.75rem;color:#64748b;margin-bottom:0.5rem;">${pct}% pagado</div>
+      ${payFromHTML}
       <div style="display:flex;gap:0.5rem;align-items:center;">
         <input type="text" id="p${originalIndex}" placeholder="${payVerb}" style="flex:1;padding:0.4rem;border-radius:4px;border:none;background:#1e293b;color:#e5e7eb;" inputmode="decimal" oninput="formatInputNumber(event)" />
         <button class="primary" onclick="payDebt(${originalIndex})" style="width:auto;padding:0.5rem 0.8rem;white-space:nowrap;">✔</button>
@@ -1235,7 +1338,6 @@ function payDebt(index, specificAmount = null) {
   }
   if (amount <= 0 || amount > d.remaining) { alert('Monto inválido'); return; }
 
-  d.remaining -= amount;
   const cat = d.debtCategory || d.type;
   const today = new Date().toISOString().slice(0, 10);
 
@@ -1246,7 +1348,13 @@ function payDebt(index, specificAmount = null) {
   else if (cat === 'meDeben') { movType = 'ingreso'; movTitle = `Cobro: ${d.title}`; }
   else { movType = 'egreso'; movTitle = `Pago deuda: ${d.title}`; }
 
-  db.movements.push({ id: Date.now(), date: today, type: movType, title: movTitle, desc: `Abono a ${d.person}`, amount });
+  const payMovement = { id: Date.now(), date: today, type: movType, title: movTitle, desc: `Abono a ${d.person}`, amount, fromDebt: true };
+  if (movType === 'egreso') { // v2: el pago también sale de tus fondos de ingreso
+    const fromEl = document.getElementById('payFrom' + index);
+    if (!chargeExpenseToSource(payMovement, fromEl ? fromEl.value : '', false)) return; // cancelado: nada cambia
+  }
+  d.remaining -= amount;
+  db.movements.push(payMovement);
 
   if (d.remaining <= 0) alert(`"${d.title}" saldado ✅`);
   saveDB();
@@ -1300,6 +1408,7 @@ function renderFiltered() {
     })
     .sort((a, b) => new Date(b.date) - new Date(a.date));
   if (filtered.length === 0) { filterResults.innerHTML = '<p style="color:#64748b;">No se encontraron movimientos</p>'; return; }
+  filterResults.innerHTML = filterBulkBarHTML(filtered); // v2: borrar resultados (doble confirmación)
   filtered.forEach(m => {
     const [year, month, day] = m.date.split('-');
     const catBadge = getCatBadgeHTML(m.categoryId, m.subCategoryId);
@@ -1325,12 +1434,11 @@ function exportTXT() {
   const exportData = {
     movements: db.movements, debts: db.debts, incomeFunds: db.incomeFunds,
     fortnights: db.fortnights, fixedExpenses: db.fixedExpenses,
-    predictions: db.predictions || [], categories: db.categories || []
+    predictions: db.predictions || [], categories: db.categories || [],
+    savingsGoals: db.savingsGoals || [], tips: db.tips, reports: db.reports // v2
   };
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' }));
-  a.download = 'finanzas_completas.json';
-  a.click();
+  // v2: en el navegador descarga igual que antes; en la app Android abre "Guardar/Compartir"
+  saveFileCrossPlatform('finanzas_completas.json', new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' }));
 }
 
 function importTXT() { document.getElementById('fileInput').click(); }
@@ -1361,6 +1469,7 @@ function handleFileSelect(input) {
           db.predictions = importedData.predictions || [];
           db.categories = importedData.categories || [];
         }
+        mergeImportedExtras(importedData, !action); // v2
         saveDB();
         alert(`Importación exitosa: ${importedData.movements.length} movimientos`);
       }
@@ -1931,6 +2040,7 @@ function buildDeudaDetail(pred) {
       <div class="pred-chip">Tasa mensual <strong>${p.tasa}%</strong></div>
       ${extraInfo}
     </div>
+    ${debtLoadNoticeHTML(r.rows[0] ? r.rows[0].cuota : 0)}
     <div style="font-size:0.82rem;color:#64748b;margin-bottom:0.5rem;">💡 En Colombia, la tasa máxima legal (usura) es certificada mensualmente por la Superfinanciera. Verifica que tu tasa esté dentro del límite.</div>
     <div class="amort-table-wrap">
       <table class="amort-table">
@@ -2273,6 +2383,8 @@ function drawerNav(viewId) {
   if (viewId === 'predictions') renderPredictionsList();
   if (viewId === 'tips') renderTips();
   if (viewId === 'filter') { populateCategorySelects(); }
+  if (viewId === 'savings') renderSavingsGoals(); // v2
+  if (viewId === 'report') renderReportView();    // v2
   setTimeout(initAutoFormat, 10);
 }
 
@@ -2281,48 +2393,58 @@ function drawerNav(viewId) {
 // ============================================================
 const TIPS_DATA = [
   {
+    id: 't01', topic: 'Ahorro',
     icon: '🛡️', color: '#22c55e', title: 'Fondo de emergencia',
     body: 'La regla internacional recomendada es tener entre 3 y 6 meses de gastos fijos en una cuenta de ahorro líquida. En Colombia, el DANE reporta que más del 60% de los hogares no tienen este colchón. Comienza con un mes y auméntalo gradualmente.'
   },
   {
+    id: 't02', topic: 'Presupuesto',
     icon: '📊', color: '#3b82f6', title: 'Regla 50/30/20',
     body: 'Divide tu ingreso neto en: 50% para necesidades (arriendo, servicios, alimentación), 30% para deseos (entretenimiento, ropa), y 20% para ahorro e inversión. Ajústala a tu contexto colombiano considerando el 4×1000 y el GMF.'
   },
   {
+    id: 't03', topic: 'Deudas',
     icon: '💳', color: '#ef4444', title: 'Peligro de las tarjetas de crédito',
     body: 'Las tasas de interés de tarjetas en Colombia pueden superar el 28% EA. Paga siempre el total del extracto, no el mínimo. Pagar solo el mínimo puede triplicar el tiempo para saldar la deuda. Verifica que la tasa nunca supere la tasa de usura certificada por la Superfinanciera.'
   },
   {
+    id: 't04', topic: 'Inversión',
     icon: '🏦', color: '#f59e0b', title: 'CDT vs cuenta de ahorros',
     body: 'Un CDT (Certificado de Depósito a Término) generalmente ofrece mejores rendimientos que una cuenta de ahorros normal. En Colombia, los CDT están protegidos por el Fondo de Garantías de Instituciones Financieras (FOGAFIN) hasta $50 millones por persona.'
   },
   {
+    id: 't05', topic: 'Impuestos',
     icon: '📱', color: '#8b5cf6', title: 'Nequi y Daviplata: cuida el 4×1000',
     body: 'Las billeteras digitales en Colombia tienen exención del Gravamen a los Movimientos Financieros (GMF) hasta cierto límite mensual. Consulta con tu banco cuál es tu cuenta exenta para evitar pagar el 4×1000 en cada transacción.'
   },
   {
+    id: 't06', topic: 'Impuestos',
     icon: '📈', color: '#14b8a6', title: 'Pensiones voluntarias y AFC',
     body: 'Los aportes voluntarios a fondos de pensiones y cuentas AFC (Ahorro para el Fomento de la Construcción) tienen beneficios tributarios en Colombia: puedes deducirlos de tu renta hasta el 30% de tu ingreso laboral o hasta 3.800 UVT al año (Estatuto Tributario Art. 126-1).'
   },
   {
+    id: 't07', topic: 'Deudas',
     icon: '⚠️', color: '#f97316', title: 'Préstamos gota a gota: cuidado',
     body: 'Los préstamos informales "gota a gota" cobran tasas que pueden superar el 200% anual, muy por encima de la tasa de usura. Son ilegales en Colombia si superan la tasa certificada. Si necesitas crédito urgente, considera las cooperativas de ahorro y crédito vigiladas por la Supersolidaria.'
   },
   {
+    id: 't08', topic: 'Vivienda',
     icon: '🏠', color: '#6366f1', title: 'Subsidios de vivienda VIS',
     body: 'En Colombia, las viviendas de Interés Social (VIS) tienen créditos con tasas subsidiadas por el gobierno a través del programa Mi Casa Ya. Los créditos se denominan en UVR (ajustados a inflación) o en pesos con tasa fija. Infórmate en el Ministerio de Vivienda antes de comprar.'
   },
   {
+    id: 't09', topic: 'Deudas',
     icon: '🔄', color: '#ec4899', title: 'Portabilidad financiera',
     body: 'En Colombia puedes trasladar tu crédito hipotecario entre entidades financieras para conseguir mejor tasa (Ley 546 de 1999). Compara periódicamente usando el simulador del Banco de la República y refinancia si encuentras una diferencia significativa en la tasa EA.'
   },
   {
+    id: 't10', topic: 'Inversión',
     icon: '📉', color: '#94a3b8', title: 'Inflación y poder adquisitivo',
     body: 'Si tu dinero está quieto en una cuenta corriente, pierde valor real con la inflación. En 2023 Colombia cerró con inflación cercana al 9%. Busca instrumentos que rindan al menos por encima del IPC para que tu ahorro no se erosione con el tiempo.'
   }
 ];
 
-function renderTips() {
+function renderTipsClassic() { // v2: se conserva; la vista nueva (juego + colección) es renderTips() más abajo
   const el = document.getElementById('tipsContent');
   if (!el) return;
   el.innerHTML = TIPS_DATA.map(t => `
@@ -2351,6 +2473,8 @@ function showView(id, btn) {
   if (id === 'predictions') renderPredictionsList();
   if (id === 'tips') renderTips();
   if (id === 'filter') populateCategorySelects();
+  if (id === 'savings') renderSavingsGoals(); // v2
+  if (id === 'report') renderReportView();    // v2
   setTimeout(initAutoFormat, 10);
 }
 
@@ -2400,5 +2524,1374 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('predictionFormModal').addEventListener('click', function(e) { if (e.target === this) closePredictionFormModal(); });
   document.getElementById('categoriesModal').addEventListener('click', function(e) { if (e.target === this) closeCategoriesModal(); });
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/Finanzas_basicas/sw.js');
+  initV2(); // v2
+
+  if ('serviceWorker' in navigator && !isNativeApp()) {
+    navigator.serviceWorker.register('/Finanzas_basicas/sw.js').catch(err => console.warn('Service worker no registrado', err));
+  }
 });
+
+// ============================================================
+//  ===== VERSIÓN 2 — FUNCIONES NUEVAS =====
+//  Todo lo de abajo es código añadido; lo anterior se conserva.
+// ============================================================
+
+// ── Utilidades generales ────────────────────────────────────
+function ensureDBDefaults() {
+  if (!Array.isArray(db.savingsGoals)) db.savingsGoals = [];
+  if (!db.tips || typeof db.tips !== 'object') db.tips = { discovered: [], lastSpin: '' };
+  if (!Array.isArray(db.tips.discovered)) db.tips.discovered = [];
+  if (typeof db.tips.lastSpin !== 'string') db.tips.lastSpin = '';
+  if (!db.reports || typeof db.reports !== 'object') db.reports = { generated: {} };
+  if (!db.reports.generated || typeof db.reports.generated !== 'object') db.reports.generated = {};
+  if (typeof db.reminderEnabled !== 'boolean') db.reminderEnabled = false;
+  // Usuarios que ya tenían datos no ven la guía de bienvenida automáticamente.
+  if (db.onboardingDone === undefined) {
+    db.onboardingDone = ((db.movements || []).length > 0) || ((db.debts || []).length > 0);
+  }
+}
+
+// Guardado liviano (sin re-renderizar todo): para banderas y estados pequeños.
+function persistDB() {
+  try { localStorage.setItem('financeDB', JSON.stringify(db)); }
+  catch (e) { console.error('No se pudo guardar', e); }
+}
+
+function escapeHTML(s) {
+  return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+// Fecha local en formato YYYY-MM-DD (evita el desfase de toISOString por zona horaria).
+function todayLocalISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const MONTH_NAMES_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function monthLabel(key) {
+  const [y, m] = key.split('-').map(Number);
+  const name = MONTH_NAMES_ES[m - 1] || '';
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${y}`;
+}
+
+function prevMonthKeyOf(key) {
+  let [y, m] = key.split('-').map(Number);
+  m -= 1;
+  if (m === 0) { m = 12; y -= 1; }
+  return `${y}-${String(m).padStart(2, '0')}`;
+}
+
+function money(n) { return '$' + formatNumber(Math.round(n || 0)); }
+
+function isNativeApp() {
+  try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); }
+  catch (e) { return false; }
+}
+
+function getNativePlugin(name) {
+  try {
+    if (!isNativeApp()) return null;
+    const p = window.Capacitor.Plugins && window.Capacitor.Plugins[name];
+    return p || null;
+  } catch (e) { return null; }
+}
+
+// Aviso no bloqueante (reemplaza alert() en los mensajes nuevos).
+function showToast(message, type, ms) {
+  type = type || 'ok';
+  ms = ms || 5000;
+  let box = document.getElementById('toastBox');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toastBox';
+    box.setAttribute('aria-live', 'polite');
+    document.body.appendChild(box);
+  }
+  const t = document.createElement('div');
+  t.className = 'toast toast-' + type;
+  t.textContent = message;
+  t.addEventListener('click', () => t.remove());
+  box.appendChild(t);
+  setTimeout(() => { if (t.parentNode) t.remove(); }, ms);
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = () => reject(new Error('No se pudo leer el archivo'));
+    r.readAsDataURL(blob);
+  });
+}
+
+// Guarda/descarga un archivo. En el navegador descarga normal; en la app Android
+// lo guarda temporalmente y abre el menú "Compartir/Guardar" del teléfono.
+async function saveFileCrossPlatform(filename, blob) {
+  const FS = getNativePlugin('Filesystem');
+  const SH = getNativePlugin('Share');
+  if (FS && SH) {
+    try {
+      const data = await blobToBase64(blob);
+      const res = await FS.writeFile({ path: filename, data: data, directory: 'CACHE' });
+      await SH.share({ title: filename, url: res.uri, dialogTitle: 'Guardar o compartir' });
+      return true;
+    } catch (e) {
+      const msg = String((e && e.message) || e || '');
+      if (/cancel/i.test(msg)) return false;
+      console.error(e);
+      showToast('No se pudo guardar el archivo. Intenta de nuevo.', 'error');
+      return false;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return true;
+}
+
+// Movimientos que vienen de deudas/préstamos (no son ingresos ni gastos "propios").
+function isDebtMovement(m) {
+  if (!m) return false;
+  if (m.fromDebt) return true;
+  return /^(Préstamo|Prestado|Cobro préstamo|Pago préstamo|Cobro|Pago deuda): /.test(m.title || '');
+}
+
+// ============================================================
+//  GUÍA DE BIENVENIDA (3 pasos)
+// ============================================================
+const ONBOARDING_STEPS = [
+  {
+    icon: '🔍', color: '#3b82f6', title: 'Paso 1 · Reconocer',
+    text: 'Antes de cambiar nada, descubre a dónde se va tu dinero. Anota cada ingreso y cada gasto, por pequeño que sea. Sin juzgarte: solo mirar la realidad de tus números.',
+    where: 'En la app: Calendario → Registrar movimiento. Mira la gráfica en Resumen.'
+  },
+  {
+    icon: '🔮', color: '#8b5cf6', title: 'Paso 2 · Mirar a futuro',
+    text: 'Cuando ya conozcas tus números, imagina lo que viene: ¿cuánto necesitas ahorrar para tu meta? ¿cuánto tardarás en pagar una deuda?',
+    where: 'En la app: Proyecciones y Metas de ahorro (menú ☰).'
+  },
+  {
+    icon: '🗓️', color: '#22c55e', title: 'Paso 3 · Planificar',
+    text: 'Con el hábito ya formado, organiza tu mes: cuánto entra, cuánto va a cada gasto y qué haces con lo que sobra (ahorrarlo o guardarlo para emergencias).',
+    where: 'En la app: modo Quincenal/Mensual, Gastos fijos y Metas de ahorro.'
+  }
+];
+let onboardingIndex = 0;
+
+function maybeShowOnboarding() {
+  if (!db.onboardingDone) openOnboarding(false);
+}
+
+function openOnboarding(force) {
+  onboardingIndex = 0;
+  renderOnboarding();
+  const modal = document.getElementById('onboardingModal');
+  if (modal) {
+    modal.style.display = 'flex';
+    const btn = document.getElementById('onboardingNextBtn');
+    if (btn) btn.focus();
+  }
+}
+
+function renderOnboarding() {
+  const body = document.getElementById('onboardingBody');
+  if (!body) return;
+  const s = ONBOARDING_STEPS[onboardingIndex];
+  const last = onboardingIndex === ONBOARDING_STEPS.length - 1;
+  const dots = ONBOARDING_STEPS.map((_, i) =>
+    `<span class="ob-dot${i === onboardingIndex ? ' on' : ''}"></span>`).join('');
+  body.innerHTML = `
+    <div class="ob-icon" style="background:${s.color}22;color:${s.color};">${s.icon}</div>
+    <h3 class="ob-title">${escapeHTML(s.title)}</h3>
+    <p class="ob-text">${escapeHTML(s.text)}</p>
+    <p class="ob-where">${escapeHTML(s.where)}</p>
+    <div class="ob-dots" aria-hidden="true">${dots}</div>
+    <div class="ob-tip">💡 <strong>Ve paso a paso.</strong> Dedica las primeras semanas solo al paso 1. La novedad se acaba; el hábito es lo que se queda.</div>
+    <div class="ob-actions">
+      <button class="secondary" onclick="onboardingPrev()" ${onboardingIndex === 0 ? 'disabled style="opacity:.4;"' : ''}>Anterior</button>
+      <button class="primary" id="onboardingNextBtn" onclick="onboardingNext()">${last ? 'Empezar con el paso 1' : 'Siguiente'}</button>
+    </div>
+    <button class="ob-skip" onclick="closeOnboarding()">${last ? 'Cerrar' : 'Saltar guía'}</button>`;
+  const btn = document.getElementById('onboardingNextBtn');
+  if (btn) btn.focus();
+}
+
+function onboardingPrev() {
+  if (onboardingIndex > 0) { onboardingIndex--; renderOnboarding(); }
+}
+
+function onboardingNext() {
+  if (onboardingIndex < ONBOARDING_STEPS.length - 1) { onboardingIndex++; renderOnboarding(); return; }
+  closeOnboarding();
+  showView('calendar', document.querySelector('.nav-main[data-view="calendar"]'));
+}
+
+function closeOnboarding() {
+  const modal = document.getElementById('onboardingModal');
+  if (modal) modal.style.display = 'none';
+  if (!db.onboardingDone) { db.onboardingDone = true; persistDB(); }
+}
+
+// ============================================================
+//  ENDEUDAMIENTO — advertencia del 30 %
+// ============================================================
+const DEBT_RATIO_LIMIT = 0.30;
+
+// Ingreso mensual de referencia: promedio de los últimos 3 meses con ingresos
+// (sin contar dinero de préstamos). Si no hay, se usa el mes actual.
+function getReferenceMonthlyIncome() {
+  const nowKey = todayLocalISO().slice(0, 7);
+  const sums = {};
+  db.movements.forEach(m => {
+    if (m.type !== 'ingreso' || isDebtMovement(m)) return;
+    const k = m.date.slice(0, 7);
+    sums[k] = (sums[k] || 0) + m.amount;
+  });
+  const vals = [];
+  let k = nowKey;
+  for (let i = 0; i < 3; i++) {
+    k = prevMonthKeyOf(k);
+    if (sums[k] > 0) vals.push(sums[k]);
+  }
+  if (vals.length) return { amount: vals.reduce((a, b) => a + b, 0) / vals.length, label: `promedio de tus últimos ${vals.length} mes${vals.length > 1 ? 'es' : ''} con ingresos` };
+  if (sums[nowKey] > 0) return { amount: sums[nowKey], label: 'tus ingresos de este mes' };
+  return null;
+}
+
+// Cuotas mensuales estimadas de las deudas que YO debo pagar (me prestaron / debo).
+function getMonthlyDebtPayments() {
+  let total = 0, unknown = 0;
+  db.debts.forEach(d => {
+    const cat = d.debtCategory || d.type;
+    if ((cat !== 'mePrestaron' && cat !== 'debo') || !(d.remaining > 0)) return;
+    const term = d.paymentMonths || d.termMonths || 0;
+    if (term > 0) total += d.amount / term;
+    else unknown++;
+  });
+  return { total, unknown };
+}
+
+// Evalúa qué pasaría si se suma una cuota nueva.
+function evaluateDebtLoad(newCuota) {
+  const income = getReferenceMonthlyIncome();
+  const current = getMonthlyDebtPayments();
+  if (!income) return { income: null, current, newCuota };
+  const totalCuotas = current.total + (newCuota || 0);
+  const ratio = totalCuotas / income.amount;
+  return { income, current, newCuota: newCuota || 0, totalCuotas, ratio, over: ratio > DEBT_RATIO_LIMIT };
+}
+
+function debtLoadMessage(ev) {
+  const pct = (ev.ratio * 100).toFixed(1).replace('.', ',');
+  let msg = `Con esta deuda, tus cuotas mensuales sumarían aprox. ${money(ev.totalCuotas)}, es decir el ${pct}% de tus ingresos mensuales (${money(ev.income.amount)}, ${ev.income.label}).`;
+  if (ev.current.total > 0) msg += `\nIncluye ${money(ev.current.total)} de cuotas de tus otras deudas.`;
+  if (ev.current.unknown > 0) msg += `\n(${ev.current.unknown} deuda(s) sin plazo no se pudieron contar.)`;
+  return msg;
+}
+
+// Tarjeta informativa para la Calculadora de Deuda (Proyecciones).
+function debtLoadNoticeHTML(cuota) {
+  const ev = evaluateDebtLoad(cuota);
+  if (!ev.income) {
+    return `<div class="debt-notice debt-notice-info">ℹ️ Para avisarte si esta deuda supera el 30% recomendado de tus ingresos, necesito que registres ingresos en el Calendario.</div>`;
+  }
+  const pct = (ev.ratio * 100).toFixed(1).replace('.', ',');
+  const cls = ev.over ? 'debt-notice-warn' : 'debt-notice-ok';
+  const head = ev.over
+    ? `⚠️ Esta cuota llevaría tu endeudamiento al <strong>${pct}%</strong> de tus ingresos (recomendado: hasta 30%).`
+    : `✅ Con esta cuota tu endeudamiento sería del <strong>${pct}%</strong> de tus ingresos (recomendado: hasta 30%).`;
+  return `<div class="debt-notice ${cls}">${head}<br><small>Cuota inicial ${money(cuota)} + otras cuotas actuales ${money(ev.current.total)} frente a ${money(ev.income.amount)} de ingreso mensual (${escapeHTML(ev.income.label)}).${ev.current.unknown > 0 ? ' Hay deudas sin plazo que no se cuentan.' : ''}</small></div>`;
+}
+
+// ============================================================
+//  METAS DE AHORRO
+//  El dinero ahorrado NO sale del balance: se "aparta".
+//  Disponible = Balance − Total ahorrado.
+// ============================================================
+const SAVINGS_MILESTONES = [10, 25, 50, 75, 100];
+const GOAL_COLORS = ['#14b8a6', '#6366f1', '#f59e0b', '#ec4899', '#22c55e', '#3b82f6'];
+
+function getTotalSaved() {
+  return (db.savingsGoals || []).reduce((s, g) => s + (g.saved || 0), 0);
+}
+function getAvailableBalance() { return getCurrentBalance() - getTotalSaved(); }
+function goalPct(g) { return g.target > 0 ? Math.max(0, Math.min(100, (g.saved / g.target) * 100)) : 0; }
+function isGoalComplete(g) { return g.saved >= g.target - 0.005; }
+function isGoalAchieved(g) { return !!g.achievedAt || isGoalComplete(g); }
+function roundMoney(n) { return Math.round(n * 100) / 100; }
+
+function openGoalModal() {
+  const modal = document.getElementById('goalModal');
+  if (!modal) return;
+  document.getElementById('goalName').value = '';
+  document.getElementById('goalTarget').value = '';
+  modal.style.display = 'flex';
+  document.getElementById('goalName').focus();
+}
+function closeGoalModal() {
+  const modal = document.getElementById('goalModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function saveGoal() {
+  const name = document.getElementById('goalName').value.trim();
+  const target = parseColombianNumber(document.getElementById('goalTarget').value);
+  if (!name) { showToast('Ponle un nombre a tu meta (ej: Vacaciones).', 'warn'); return; }
+  if (!(target > 0)) { showToast('Escribe cuánto quieres ahorrar para esta meta.', 'warn'); return; }
+  db.savingsGoals.push({
+    id: Date.now(),
+    name: name.slice(0, 40),
+    target: roundMoney(target),
+    saved: 0,
+    createdAt: todayLocalISO(),
+    achievedAt: null,
+    milestonesReached: [],
+    contributions: []
+  });
+  closeGoalModal();
+  saveDB();
+  showToast(`Meta «${name.slice(0, 40)}» creada. Cada aporte, por pequeño que sea, cuenta.`, 'ok');
+}
+
+function addGoalContribution(id) {
+  const g = db.savingsGoals.find(x => String(x.id) === String(id));
+  if (!g) return;
+  const input = document.getElementById('goalAmt-' + g.id);
+  const amount = roundMoney(parseColombianNumber(input ? input.value : ''));
+  if (!(amount > 0)) { showToast('Escribe cuánto quieres ahorrar.', 'warn'); return; }
+  if (isGoalComplete(g)) { showToast('Esta meta ya está completa. Puedes crear otra meta nueva.', 'info'); return; }
+  const remaining = roundMoney(g.target - g.saved);
+  if (amount > remaining) { showToast(`Para completar esta meta solo faltan ${money(remaining)}.`, 'warn', 6500); return; }
+  const available = getAvailableBalance();
+  if (amount > available + 0.005) {
+    showToast(`Solo tienes ${money(Math.max(0, available))} disponibles sin apartar. Registra un ingreso o ahorra un monto menor.`, 'warn', 7000);
+    return;
+  }
+
+  g.saved = roundMoney(g.saved + amount);
+  g.contributions.push({ id: Date.now(), date: todayLocalISO(), amount: amount, type: 'aporte' });
+  const pct = goalPct(g);
+  const crossed = SAVINGS_MILESTONES.filter(m => pct >= m - 1e-9 && !g.milestonesReached.includes(m));
+  crossed.forEach(m => g.milestonesReached.push(m));
+  if (isGoalComplete(g) && !g.achievedAt) g.achievedAt = todayLocalISO();
+
+  saveDB();
+
+  let msg = `Gracias por ahorrar ${money(amount)}. Llevas ${money(g.saved)} de ${money(g.target)} (${Math.floor(pct)}%) en «${g.name}».`;
+  if (crossed.length) {
+    const top = crossed[crossed.length - 1];
+    msg = top === 100
+      ? `Meta «${g.name}» completada: ${money(g.target)}. Lo lograste aporte a aporte. Gracias por ahorrar ${money(amount)}.`
+      : `Alcanzaste el ${top}% de «${g.name}». Gracias por ahorrar ${money(amount)}: cada aporte cuenta.`;
+  }
+  showToast(msg, 'success', 7500);
+}
+
+function deleteGoal(id) {
+  const g = db.savingsGoals.find(x => String(x.id) === String(id));
+  if (!g) return;
+  const extra = g.saved > 0
+    ? `\n\nLos ${money(g.saved)} ahorrados en esta meta dejarán de estar apartados y volverán a contarse como disponibles (no se pierden de tu balance).`
+    : '';
+  if (!confirm(`¿Eliminar la meta «${g.name}»?${extra}`)) return;
+  db.savingsGoals = db.savingsGoals.filter(x => String(x.id) !== String(id));
+  saveDB();
+  showToast('Meta eliminada.', 'info');
+}
+
+// Uso de ahorros desde un egreso ("Cargar a: Ahorro …")
+function applyGoalUse(goal, movement) {
+  goal.saved = roundMoney(Math.max(0, goal.saved - movement.amount));
+  goal.contributions.push({
+    id: movement.id + 1, date: movement.date, amount: movement.amount, type: 'uso',
+    note: movement.title, movementId: movement.id
+  });
+}
+
+function restoreGoalUse(movement) {
+  if (!movement.savingsGoalId) return;
+  const g = (db.savingsGoals || []).find(x => String(x.id) === String(movement.savingsGoalId));
+  if (!g) return;
+  g.saved = roundMoney(g.saved + (movement.savingsUsed || movement.amount));
+  g.contributions = g.contributions.filter(c => c.movementId !== movement.id);
+}
+
+function goalCardHTML(g, idx) {
+  const color = GOAL_COLORS[idx % GOAL_COLORS.length];
+  const pct = goalPct(g);
+  const complete = isGoalComplete(g);
+  const chips = SAVINGS_MILESTONES.map(m =>
+    `<span class="milestone-chip${pct >= m - 1e-9 ? ' on' : ''}" style="${pct >= m - 1e-9 ? `background:${color}33;color:${color};border-color:${color};` : ''}">${pct >= m - 1e-9 ? '✓ ' : ''}${m}%</span>`).join('');
+  const next = SAVINGS_MILESTONES.find(m => pct < m - 1e-9);
+  const nextText = complete
+    ? `<div class="goal-next" style="color:${color};">🎉 Meta lograda${g.achievedAt ? ' el ' + escapeHTML(g.achievedAt.split('-').reverse().join('/')) : ''}.</div>`
+    : `<div class="goal-next">Próximo hito: <strong>${next}%</strong> (te faltan ${money(g.target * next / 100 - g.saved)}).</div>`;
+  const history = (g.contributions || []).slice(-8).reverse().map(c => {
+    const [y, m, d] = c.date.split('-');
+    return `<div class="goal-hist-row"><span>${d}/${m}/${y} · ${c.type === 'aporte' ? 'Aporte' : 'Uso: ' + escapeHTML(c.note || '')}</span><span style="color:${c.type === 'aporte' ? '#22c55e' : '#f59e0b'};">${c.type === 'aporte' ? '+' : '−'}${money(c.amount)}</span></div>`;
+  }).join('');
+  return `
+    <div class="card goal-card" style="border-left:4px solid ${color};">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
+        <strong style="font-size:1rem;">${escapeHTML(g.name)}</strong>
+        <button class="danger" onclick="deleteGoal(${g.id})" aria-label="Eliminar meta ${escapeHTML(g.name)}" style="padding:0.25rem 0.55rem;">🗑️</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin:0.5rem 0 0.3rem;">
+        <span style="color:#94a3b8;font-size:0.85rem;">Ahorrado ${money(g.saved)} de ${money(g.target)}</span>
+        <span style="color:${color};font-weight:700;">${Math.floor(pct)}%</span>
+      </div>
+      <div class="progress-bar-container"><div class="progress-bar-fill" style="width:${pct}%;background:${color};"></div></div>
+      <div class="milestone-row">${chips}</div>
+      ${nextText}
+      ${complete ? '' : `
+      <div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.6rem;">
+        <input type="text" id="goalAmt-${g.id}" placeholder="¿Cuánto ahorras hoy?" inputmode="decimal" oninput="formatInputNumber(event)" style="flex:1;margin:0;" />
+        <button class="primary" onclick="addGoalContribution(${g.id})" style="width:auto;padding:0.5rem 0.9rem;margin:0;white-space:nowrap;">Ahorrar</button>
+      </div>`}
+      ${history ? `<details class="goal-hist"><summary>Historial</summary>${history}</details>` : ''}
+    </div>`;
+}
+
+function renderSavingsGoals() {
+  const el = document.getElementById('savingsContent');
+  if (!el) return;
+  const goals = db.savingsGoals || [];
+  const total = getTotalSaved();
+  const avail = getAvailableBalance();
+  let html = `
+    <div class="card savings-total">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div><div style="color:#94a3b8;font-size:0.8rem;">Total ahorrado</div><div style="color:#14b8a6;font-size:1.25rem;font-weight:700;">${money(total)}</div></div>
+        <div><div style="color:#94a3b8;font-size:0.8rem;">Disponible sin apartar</div><div style="color:${avail < 0 ? '#ef4444' : '#a5b4fc'};font-size:1.25rem;font-weight:700;">${money(avail)}</div></div>
+      </div>
+      ${avail < 0 ? '<div style="color:#fca5a5;font-size:0.8rem;margin-top:0.5rem;">Tus ahorros apartados superan tu balance actual. Revisa tus movimientos.</div>' : ''}
+      <div style="color:#64748b;font-size:0.78rem;margin-top:0.5rem;">Ahorrar no resta de tu balance: es dinero que apartas para una meta.</div>
+    </div>`;
+  if (!goals.length) {
+    html += `
+      <div class="pred-empty">
+        <div class="pred-empty-icon">🎯</div>
+        <div class="pred-empty-title">Aún no tienes metas</div>
+        <div class="pred-empty-sub">Empieza con una meta pequeña. Lo importante es el hábito.</div>
+        <button class="primary" onclick="openGoalModal()" style="margin-top:1.2rem;max-width:260px;">Crear mi primera meta</button>
+      </div>`;
+  } else {
+    goals.forEach((g, i) => { html += goalCardHTML(g, i); });
+  }
+  el.innerHTML = html;
+  initAutoFormat();
+}
+
+function savingsSummaryHTML() {
+  const goals = db.savingsGoals || [];
+  const total = getTotalSaved();
+  if (!goals.length && total === 0) return '';
+  const avail = getAvailableBalance();
+  return `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;margin-top:0.75rem;cursor:pointer;" onclick="drawerNav('savings')" role="button" tabindex="0" aria-label="Ir a metas de ahorro">
+      <div style="background:#0f766e;border-radius:12px;padding:1rem;">
+        <div style="color:#ccfbf1;font-size:0.85rem;">💰 Ahorrado</div>
+        <div style="color:#fff;font-size:1.3rem;font-weight:700;">${money(total)}</div>
+      </div>
+      <div style="background:#4338ca;border-radius:12px;padding:1rem;">
+        <div style="color:#e0e7ff;font-size:0.85rem;">Disponible</div>
+        <div style="color:${avail < 0 ? '#fecaca' : '#fff'};font-size:1.3rem;font-weight:700;">${money(avail)}</div>
+      </div>
+    </div>`;
+}
+
+// Bloque para "Ver detalle" (Detalle de Ingresos)
+function savingsDetailHTML() {
+  const goals = db.savingsGoals || [];
+  if (!goals.length) return '';
+  const total = getTotalSaved();
+  const rows = goals.map(g => `
+    <div style="display:flex;justify-content:space-between;font-size:0.85rem;color:#94a3b8;margin-top:0.25rem;">
+      <span>«${escapeHTML(g.name)}»</span><span>${money(g.saved)} de ${money(g.target)} (${Math.floor(goalPct(g))}%)</span>
+    </div>`).join('');
+  return `
+    <hr style="border-color:#334155;margin:1rem 0;">
+    <div class="income-detail-item" style="border-left:4px solid #14b8a6;">
+      <div style="display:flex;justify-content:space-between;">
+        <strong>💰 Ahorro</strong><span style="color:#14b8a6;font-weight:700;">${money(total)}</span>
+      </div>
+      ${rows}
+      <small style="color:#64748b;display:block;margin-top:0.4rem;">Disponible sin apartar: ${money(getAvailableBalance())}</small>
+    </div>`;
+}
+
+// ============================================================
+//  CONSEJOS — nuevos consejos + juego de la máquina
+// ============================================================
+const TIPS_EXTRA = [
+  {
+    id: 't11', topic: 'Deudas', icon: '⚖️', color: '#ef4444', title: 'Declararse en "bancarrota": la insolvencia de persona natural',
+    body: 'En Colombia, las personas naturales no comerciantes tienen un régimen de insolvencia en el Código General del Proceso. Permite negociar las deudas con los acreedores, validar acuerdos privados o, si no hay acuerdo, liquidar el patrimonio. Para acogerte debes estar en "cesación de pagos": por ejemplo, incumplir dos o más obligaciones con dos o más acreedores por más de 90 días. El trámite se hace ante centros de conciliación o notarías. Es una salida legal y seria, no un atajo para evadir pagos: tiene requisitos y consecuencias, así que conviene asesorarte con un conciliador o abogado antes. Información educativa, no asesoría legal.',
+    source: 'Ley 1564 de 2012 (Código General del Proceso), arts. 531 a 576.'
+  },
+  {
+    id: 't12', topic: 'Deudas', icon: '📏', color: '#f97316', title: 'Cuánto de tu ingreso puede ir a deudas',
+    body: 'Una referencia habitual en educación financiera es que la suma de las cuotas mensuales de tus deudas no supere cerca del 30% de tus ingresos mensuales. Por encima de ese nivel, cualquier imprevisto (una incapacidad, un mes con menos ingresos) puede dejarte sin margen para pagar. La app te avisa cuando una deuda nueva haría que superes ese porcentaje. Es una guía, no una ley: si tus ingresos son variables, conviene ser aún más prudente.',
+    source: 'Referencia práctica de educación financiera (no es una norma legal).'
+  },
+  {
+    id: 't13', topic: 'Presupuesto', icon: '🧾', color: '#3b82f6', title: '¿Qué es un presupuesto?',
+    body: 'Un presupuesto es un resumen de los ingresos estimados y de cómo serán gastados en un tiempo definido (por ejemplo, un mes). Su valor está en decidir antes de gastar, no en revisar después a dónde se fue el dinero. Empieza simple: ingresos esperados, gastos fijos, gastos variables y una parte para ahorrar.',
+    source: 'Concepto básico de educación financiera.'
+  },
+  {
+    id: 't14', topic: 'Presupuesto', icon: '⚖️', color: '#22c55e', title: 'Superávit y déficit',
+    body: 'Hay superávit cuando entra más dinero del que se gasta; hay déficit cuando falta dinero (se gasta más de lo que entra y se cubre con ahorros o deudas). Un superávit pequeño pero constante vale más que uno grande ocasional: destínalo a tu fondo de emergencia o a tus metas de ahorro. Un déficit repetido es la señal para revisar gastos o ingresos antes de que crezca la deuda.',
+    source: 'Concepto básico de educación financiera.'
+  },
+  {
+    id: 't15', topic: 'Deudas', icon: '🧩', color: '#8b5cf6', title: 'Reestructurar y consolidar deudas',
+    body: 'Es sano intentar reestructurar tus deudas siempre que se pueda. La consolidación consiste en juntar varias deudas en una sola, idealmente con menor tasa o un plazo que sí puedas pagar: tienes una sola cuota y más orden. Cuidado: alargar mucho el plazo puede hacerte pagar más intereses en total, así que compara la tasa efectiva anual y el costo total antes de decidir. Si ya vas atrasado, habla con tu entidad antes de dejar de pagar: algunas ofrecen alternativas de reestructuración.',
+    source: 'Concepto de educación financiera. Compara siempre el costo total antes de consolidar.'
+  },
+  {
+    id: 't16', topic: 'Ahorro', icon: '🏺', color: '#14b8a6', title: 'Págate primero a ti mismo',
+    body: 'En "El hombre más rico de Babilonia", Clason propone apartar una parte de todo lo que ganas (sugiere una décima parte) antes de gastar en cualquier otra cosa. Hoy se conoce como "págate primero": programa tu ahorro apenas recibas el ingreso, en lugar de ahorrar lo que sobre al final del mes. Es la lógica detrás de las metas de ahorro de esta app.',
+    source: 'George S. Clason, "El hombre más rico de Babilonia" (1926).'
+  },
+  {
+    id: 't17', topic: 'Hábitos', icon: '🧠', color: '#ec4899', title: 'Contabilidad mental: ponle nombre a tu ahorro',
+    body: 'El economista Richard Thaler (Nobel de Economía 2017) describió la "contabilidad mental": tendemos a tratar el dinero de forma distinta según el destino que le asignamos en la cabeza. Puedes usarlo a tu favor: darle un nombre y un propósito a cada ahorro (vacaciones, emergencias, moto) hace más difícil gastarlo en otra cosa. Por eso cada meta de la app tiene nombre propio.',
+    source: 'R. Thaler (1999), "Mental accounting matters", Journal of Behavioral Decision Making, 12(3), 183-206.'
+  },
+  {
+    id: 't18', topic: 'Inversión', icon: '✌️', color: '#0ea5e9', title: 'La regla del 72',
+    body: 'Divide 72 entre la tasa de interés anual (en %) y obtendrás, de forma aproximada, los años que tarda en duplicarse un dinero con interés compuesto. Con 8% anual: 72 ÷ 8 = 9 años. Funciona también al revés con las deudas: una deuda que crece a 36% anual y no pagas se duplica en cerca de 2 años (72 ÷ 36). Es una aproximación, no un cálculo exacto.',
+    source: 'Regla tradicional; su primera mención escrita conocida se atribuye a L. Pacioli, "Summa de arithmetica" (1494).'
+  },
+  {
+    id: 't19', topic: 'Hábitos', icon: '📚', color: '#84cc16', title: 'Aprender de finanzas sí paga',
+    body: 'Una revisión de la evidencia encontró que las personas con más conocimientos financieros (interés compuesto, inflación, riesgo) suelen planificar mejor su retiro y acumular más patrimonio. Entender estos conceptos básicos no te hace rico de la noche a la mañana, pero mejora las decisiones que tomas cada mes. Estás haciendo justo eso al usar esta sección.',
+    source: 'A. Lusardi y O. Mitchell (2014), "The Economic Importance of Financial Literacy", Journal of Economic Literature, 52(1), 5-44.'
+  },
+  {
+    id: 't20', topic: 'Deudas', icon: '⛄', color: '#6366f1', title: 'Bola de nieve: empieza por la deuda más pequeña',
+    body: 'En un estudio con casi 6.000 personas con deudas de tarjeta en un programa de arreglo de deudas, cerrar cuentas pequeñas aumentó la probabilidad de terminar eliminando toda la deuda: cada "pequeña victoria" da motivación. Es el método "bola de nieve". Matemáticamente, pagar primero la deuda de mayor tasa (método "avalancha") suele costar menos intereses; elige el que te ayude a no rendirte.',
+    source: 'D. Gal y B. McShane (2012), "Can Fighting Small Battles Help Win the War? Evidence from Consumer Debt Management", Journal of Marketing Research, 49(4), 487-501.'
+  }
+];
+TIPS_DATA.push(...TIPS_EXTRA);
+
+const SLOT_SYMBOLS = ['💰', '🏦', '📈', '🪙', '💳', '🎯', '🛡️', '📊', '🧾', '🔑'];
+let tipsTab = 'found';
+let tipsSpinning = false;
+
+function tipCardHTML(t) {
+  return `
+    <div class="card" style="border-left:4px solid ${t.color};margin-bottom:0.8rem;">
+      <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.5rem;">
+        <span style="font-size:1.4rem;">${t.icon}</span>
+        <span style="font-weight:700;color:#f1f5f9;font-size:0.95rem;">${t.title}</span>
+      </div>
+      <p style="color:#94a3b8;font-size:0.85rem;line-height:1.6;margin:0;">${t.body}</p>
+      ${t.source ? `<p class="tip-source">Fuente: ${t.source}</p>` : ''}
+    </div>`;
+}
+
+function tipsSpinStatusText() {
+  const missing = TIPS_DATA.filter(t => !db.tips.discovered.includes(t.id));
+  if (!missing.length) return { text: `🏆 ¡Descubriste los ${TIPS_DATA.length} consejos! Vuelve cuando agreguemos nuevos.`, disabled: true };
+  if (db.tips.lastSpin === todayLocalISO()) return { text: 'Ya giraste hoy. Vuelve mañana por un consejo nuevo.', disabled: true };
+  return { text: 'Tienes 1 giro disponible hoy.', disabled: false };
+}
+
+function renderTips() {
+  const el = document.getElementById('tipsContent');
+  if (!el || tipsSpinning) return;
+  const st = tipsSpinStatusText();
+  el.innerHTML = `
+    <div class="card slot-card">
+      <h3 style="margin-top:0;">🎰 Máquina de consejos</h3>
+      <p class="slot-sub">Gira una vez al día y descubre un consejo nuevo. Aquí no se apuesta dinero: siempre ganas algo para aprender.</p>
+      <div class="slot-machine" aria-hidden="true">
+        <div class="slot-reel" id="reel0">❔</div>
+        <div class="slot-reel" id="reel1">❔</div>
+        <div class="slot-reel" id="reel2">❔</div>
+      </div>
+      <button id="spinBtn" class="primary" onclick="spinTipsMachine()" ${st.disabled ? 'disabled' : ''}>Girar</button>
+      <div id="spinStatus" class="slot-status" role="status" aria-live="polite">${st.text}</div>
+      <div id="spinResult"></div>
+    </div>
+    <div id="tipsCollection"></div>`;
+  renderTipsCollection();
+}
+
+function renderTipsCollection() {
+  const box = document.getElementById('tipsCollection');
+  if (!box) return;
+  const found = TIPS_DATA.filter(t => db.tips.discovered.includes(t.id));
+  const missing = TIPS_DATA.filter(t => !db.tips.discovered.includes(t.id));
+  const pct = TIPS_DATA.length ? (found.length / TIPS_DATA.length) * 100 : 0;
+  let list = '';
+  if (tipsTab === 'found') {
+    list = found.length
+      ? found.map(tipCardHTML).join('')
+      : '<p style="color:#64748b;font-size:0.88rem;">Aún no has descubierto consejos. ¡Gira la máquina!</p>';
+  } else {
+    list = missing.length
+      ? missing.map(t => `
+          <div class="card tip-locked">
+            <span style="font-size:1.3rem;">🔒</span>
+            <strong>Consejo #${TIPS_DATA.indexOf(t) + 1}</strong>
+            <span class="cat-badge">${t.topic || 'General'}</span>
+            <p>Gira la máquina para descubrirlo.</p>
+          </div>`).join('')
+      : '<p style="color:#22c55e;font-size:0.88rem;">¡No te falta ninguno!</p>';
+  }
+  box.innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
+        <h3 style="margin:0;">📖 Mi colección</h3>
+        <span style="color:#94a3b8;font-size:0.85rem;">${found.length} de ${TIPS_DATA.length}</span>
+      </div>
+      <div class="progress-bar-container"><div class="progress-bar-fill" style="width:${pct}%;"></div></div>
+      <div class="tips-tabs" role="tablist">
+        <button role="tab" aria-selected="${tipsTab === 'found'}" class="${tipsTab === 'found' ? 'on' : ''}" onclick="setTipsTab('found')">Descubiertos (${found.length})</button>
+        <button role="tab" aria-selected="${tipsTab === 'missing'}" class="${tipsTab === 'missing' ? 'on' : ''}" onclick="setTipsTab('missing')">Por descubrir (${missing.length})</button>
+      </div>
+    </div>
+    ${list}`;
+}
+
+function setTipsTab(tab) { tipsTab = tab; renderTipsCollection(); }
+
+function spinTipsMachine() {
+  if (tipsSpinning) return;
+  const pending = TIPS_DATA.filter(t => !db.tips.discovered.includes(t.id));
+  if (!pending.length) { showToast('Ya descubriste todos los consejos.', 'info'); return; }
+  const today = todayLocalISO();
+  if (db.tips.lastSpin === today) { showToast('Ya giraste hoy. Vuelve mañana por un consejo nuevo.', 'info'); return; }
+
+  const tip = pending[Math.floor(Math.random() * pending.length)];
+  // Se guarda de una vez: si cierras la app a mitad del giro, el consejo no se pierde.
+  db.tips.discovered.push(tip.id);
+  db.tips.lastSpin = today;
+  persistDB();
+
+  tipsSpinning = true;
+  const btn = document.getElementById('spinBtn');
+  if (btn) btn.disabled = true;
+  const result = document.getElementById('spinResult');
+  if (result) result.innerHTML = '';
+  const reels = [0, 1, 2].map(i => document.getElementById('reel' + i));
+
+  const finish = () => {
+    tipsSpinning = false;
+    const status = document.getElementById('spinStatus');
+    const st = tipsSpinStatusText();
+    if (status) status.textContent = st.text;
+    if (btn) btn.disabled = st.disabled;
+    const res = document.getElementById('spinResult');
+    if (res) res.innerHTML = `<div class="spin-win">🎉 ¡Nuevo consejo descubierto!</div>${tipCardHTML(tip)}`;
+    renderTipsCollection();
+  };
+
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce || reels.some(r => !r)) {
+    reels.forEach(r => { if (r) r.textContent = tip.icon; });
+    finish();
+    return;
+  }
+  reels.forEach(r => { r.classList.remove('landed'); r.classList.add('spinning'); });
+  const timers = reels.map(r => setInterval(() => {
+    r.textContent = SLOT_SYMBOLS[Math.floor(Math.random() * SLOT_SYMBOLS.length)];
+  }, 90));
+  [1000, 1600, 2200].forEach((ms, i) => setTimeout(() => {
+    clearInterval(timers[i]);
+    reels[i].textContent = tip.icon;
+    reels[i].classList.remove('spinning');
+    reels[i].classList.add('landed');
+    if (i === 2) finish();
+  }, ms));
+}
+
+// ============================================================
+//  FILTROS — borrar resultados (doble confirmación)
+// ============================================================
+let lastFilteredIds = [];
+
+function filterBulkBarHTML(filtered) {
+  lastFilteredIds = filtered.map(m => m.id);
+  return `
+    <div class="filter-bulk">
+      <span>${filtered.length} resultado${filtered.length === 1 ? '' : 's'}</span>
+      <button class="danger" onclick="deleteFilteredResults()">🗑️ Borrar estos ${filtered.length}</button>
+    </div>`;
+}
+
+function deleteFilteredResults() {
+  const ids = lastFilteredIds.filter(id => db.movements.some(m => m.id === id));
+  if (!ids.length) { showToast('No hay resultados para borrar.', 'info'); return; }
+  const movs = db.movements.filter(m => ids.includes(m.id));
+  const ing = movs.filter(m => m.type === 'ingreso').reduce((s, m) => s + m.amount, 0);
+  const egr = movs.filter(m => m.type === 'egreso').reduce((s, m) => s + m.amount, 0);
+  const n = ids.length;
+  if (!confirm(`Vas a eliminar ${n} movimiento${n === 1 ? '' : 's'} (ingresos ${money(ing)}, egresos ${money(egr)}).\n\nSolo se borran los que ves en los resultados. ¿Continuar?`)) return;
+  if (!confirm(`ÚLTIMA CONFIRMACIÓN\n\n${n} movimiento${n === 1 ? '' : 's'} se eliminará${n === 1 ? '' : 'n'} definitivamente y no se podrá${n === 1 ? '' : 'n'} recuperar.\n\n¿Borrar ahora?`)) return;
+  ids.forEach(id => deleteMovement(id, false, true));
+  saveDB();
+  if (selectedDay) showDayMovements(selectedDay);
+  renderFiltered();
+  showToast(`Se eliminaron ${n} movimiento${n === 1 ? '' : 's'}.`, 'info');
+}
+
+function refreshFilterIfVisible() {
+  const v = document.getElementById('filter');
+  if (v && v.classList.contains('active')) renderFiltered();
+}
+
+// ============================================================
+//  REPORTES FINANCIEROS (mensual / semestral) + PDF
+// ============================================================
+let reportState = { type: 'monthly', key: '' };
+let reportBannerHidden = false;
+
+function fmtDateES(iso) { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
+
+function getReportSpec(type, key) {
+  if (type === 'semester') {
+    const [y, s] = key.split('-S');
+    const year = Number(y), first = s === '1';
+    const months = (first ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12]).map(n => `${year}-${String(n).padStart(2, '0')}`);
+    return {
+      type, key, months,
+      label: `${first ? 'Primer' : 'Segundo'} semestre ${year}`,
+      start: `${year}-${first ? '01' : '07'}-01`,
+      end: `${year}-${first ? '06-30' : '12-31'}`
+    };
+  }
+  const [y, m] = key.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return { type: 'monthly', key, months: [key], label: monthLabel(key), start: `${key}-01`, end: `${key}-${String(last).padStart(2, '0')}` };
+}
+
+function prevPeriodKey(type, key) {
+  if (type === 'semester') {
+    const [y, s] = key.split('-S');
+    return s === '2' ? `${y}-S1` : `${Number(y) - 1}-S2`;
+  }
+  return prevMonthKeyOf(key);
+}
+
+function daysBetweenInclusive(a, b) {
+  const pa = a.split('-').map(Number), pb = b.split('-').map(Number);
+  const da = Date.UTC(pa[0], pa[1] - 1, pa[2]), dbb = Date.UTC(pb[0], pb[1] - 1, pb[2]);
+  return Math.max(0, Math.round((dbb - da) / 86400000) + 1);
+}
+
+function buildReportData(type, key) {
+  const spec = getReportSpec(type, key);
+  const inRange = (m, s) => m.date >= s.start && m.date <= s.end;
+  const movs = db.movements.filter(m => inRange(m, spec));
+  const own = movs.filter(m => !isDebtMovement(m));
+  const sum = arr => arr.reduce((t, m) => t + m.amount, 0);
+  const ingresos = sum(own.filter(m => m.type === 'ingreso'));
+  const gastosList = own.filter(m => m.type === 'egreso');
+  const egresos = sum(gastosList);
+  const debtIn = sum(movs.filter(m => m.type === 'ingreso' && isDebtMovement(m)));
+  const debtOut = sum(movs.filter(m => m.type === 'egreso' && isDebtMovement(m)));
+
+  const pSpec = getReportSpec(type, prevPeriodKey(type, key));
+  const pOwn = db.movements.filter(m => inRange(m, pSpec) && !isDebtMovement(m));
+  const prev = pOwn.length
+    ? { label: pSpec.label, ingresos: sum(pOwn.filter(m => m.type === 'ingreso')), egresos: sum(pOwn.filter(m => m.type === 'egreso')) }
+    : null;
+
+  const catTotals = {}, titleTotals = {}, dayTotals = {};
+  let sinCat = 0, biggest = null;
+  gastosList.forEach(m => {
+    const cat = m.categoryId ? (db.categories || []).find(c => String(c.id) === String(m.categoryId)) : null;
+    const cname = cat ? cat.name : 'Sin categoría';
+    if (!cat) sinCat += m.amount;
+    catTotals[cname] = (catTotals[cname] || 0) + m.amount;
+    const tk = (m.title || '').trim().toLowerCase() || 'sin título';
+    if (!titleTotals[tk]) titleTotals[tk] = { name: (m.title || '').trim() || 'Sin título', amount: 0, count: 0 };
+    titleTotals[tk].amount += m.amount;
+    titleTotals[tk].count += 1;
+    dayTotals[m.date] = (dayTotals[m.date] || 0) + m.amount;
+    if (!biggest || m.amount > biggest.amount) biggest = { title: m.title, date: m.date, amount: m.amount };
+  });
+
+  const cats = Object.entries(catTotals).map(([name, amount]) => ({ name, amount, pct: egresos > 0 ? (amount / egresos) * 100 : 0 }))
+    .sort((a, b) => b.amount - a.amount);
+  const titles = Object.values(titleTotals).sort((a, b) => b.amount - a.amount).slice(0, 8)
+    .map(t => ({ ...t, pct: egresos > 0 ? (t.amount / egresos) * 100 : 0 }));
+  const peakEntry = Object.entries(dayTotals).sort((a, b) => b[1] - a[1])[0];
+  const peakDay = peakEntry ? { date: peakEntry[0], amount: peakEntry[1] } : null;
+
+  const byMonth = type === 'semester'
+    ? spec.months.map(mk => {
+        const mm = own.filter(m => m.date.slice(0, 7) === mk);
+        const i = sum(mm.filter(m => m.type === 'ingreso')), e = sum(mm.filter(m => m.type === 'egreso'));
+        return { key: mk, label: monthLabel(mk), ingresos: i, egresos: e, balance: i - e };
+      })
+    : [];
+
+  let aportes = 0, usos = 0;
+  (db.savingsGoals || []).forEach(g => (g.contributions || []).forEach(c => {
+    if (c.date >= spec.start && c.date <= spec.end) { if (c.type === 'aporte') aportes += c.amount; else usos += c.amount; }
+  }));
+
+  const today = todayLocalISO();
+  const endEff = spec.end > today ? today : spec.end;
+  const days = endEff >= spec.start ? daysBetweenInclusive(spec.start, endEff) : 0;
+  const balance = ingresos - egresos;
+  const avgDaily = days > 0 ? egresos / days : 0;
+  const savingsRate = ingresos > 0 ? (balance / ingresos) * 100 : null;
+  const sinCatPct = egresos > 0 ? (sinCat / egresos) * 100 : 0;
+  const debtInfo = evaluateDebtLoad(0);
+
+  // Observaciones (tono neutral, sin juzgar)
+  const insights = [];
+  const pc = v => v.toFixed(1).replace('.', ',');
+  if (!own.length && !movs.length) insights.push('No hay movimientos registrados en este período.');
+  else {
+    if (egresos > ingresos) insights.push(`Gastaste ${money(egresos - ingresos)} más de lo que ingresó en este período (déficit). Revisa si hay gastos que puedas ajustar.`);
+    else if (ingresos > 0) insights.push(`Cerraste el período con un superávit de ${money(balance)} (${pc(savingsRate)}% de tus ingresos).`);
+    if (cats.length && cats[0].pct >= 40 && cats[0].name !== 'Sin categoría') insights.push(`La categoría «${cats[0].name}» concentra el ${pc(cats[0].pct)}% de tus gastos.`);
+    if (prev && prev.egresos > 0) {
+      const ch = ((egresos - prev.egresos) / prev.egresos) * 100;
+      if (ch >= 20) insights.push(`Tus gastos subieron ${pc(ch)}% frente a ${prev.label}.`);
+      else if (ch <= -20) insights.push(`Tus gastos bajaron ${pc(Math.abs(ch))}% frente a ${prev.label}.`);
+    }
+    if (egresos > 0 && sinCatPct > 50) insights.push(`Más de la mitad de tus gastos (${pc(sinCatPct)}%) no tiene categoría. Categorizarlos hace este reporte más útil.`);
+    if (aportes > 0) insights.push(`Destinaste ${money(aportes)} a tus metas de ahorro. Gracias por ahorrar.`);
+    if (debtInfo.income && debtInfo.current.total > 0) {
+      insights.push(`Tus cuotas de deuda actuales equivalen a ~${pc((debtInfo.current.total / debtInfo.income.amount) * 100)}% de tus ingresos mensuales (recomendado: hasta 30%).`);
+    }
+  }
+
+  return { spec, count: movs.length, ingresos, egresos, balance, avgDaily, savingsRate, prev, cats, titles, biggest, peakDay,
+    byMonth, aportes, usos, totalSaved: getTotalSaved(), debtIn, debtOut, insights };
+}
+
+function reportPctText(v) { return v.toFixed(1).replace('.', ',') + '%'; }
+
+function reportHTML(d) {
+  const kpi = (label, value, color) => `<div class="rep-kpi"><div class="rep-kpi-l">${label}</div><div class="rep-kpi-v" style="color:${color};">${value}</div></div>`;
+  let html = `
+    <div class="card">
+      <h3 style="margin:0 0 0.2rem;">${escapeHTML(d.spec.label)}</h3>
+      <div style="color:#64748b;font-size:0.8rem;">Del ${fmtDateES(d.spec.start)} al ${fmtDateES(d.spec.end)} · ${d.count} movimiento${d.count === 1 ? '' : 's'}</div>
+      <div class="rep-grid">
+        ${kpi('Ingresos', money(d.ingresos), '#22c55e')}
+        ${kpi('Egresos', money(d.egresos), '#ef4444')}
+        ${kpi('Balance del período', money(d.balance), d.balance >= 0 ? '#60a5fa' : '#f87171')}
+        ${kpi('Gasto promedio diario', money(d.avgDaily), '#cbd5e1')}
+      </div>
+      <div class="rep-note">Ingresos y egresos no incluyen dinero de préstamos ni pagos de deudas (se muestran aparte).</div>
+    </div>`;
+
+  if (d.insights.length) {
+    html += `<div class="card"><h3 style="margin-top:0;">📝 Observaciones</h3>${d.insights.map(t => `<div class="insight">${escapeHTML(t)}</div>`).join('')}</div>`;
+  }
+
+  if (d.cats.length) {
+    html += `<div class="card"><h3 style="margin-top:0;">🏷️ Dónde más gastaste</h3>` + d.cats.slice(0, 8).map(c => `
+      <div class="rep-bar-row">
+        <div class="rep-bar-top"><span>${escapeHTML(c.name)}</span><span>${money(c.amount)} · ${reportPctText(c.pct)}</span></div>
+        <div class="progress-bar-container"><div class="progress-bar-fill" style="width:${c.pct}%;background:#3b82f6;"></div></div>
+      </div>`).join('') + `</div>`;
+  }
+
+  if (d.titles.length) {
+    html += `<div class="card"><h3 style="margin-top:0;">🧾 En qué gastaste más</h3>` + d.titles.map(t => `
+      <div class="rep-row"><span>${escapeHTML(t.name)}${t.count > 1 ? ` <small style="color:#64748b;">×${t.count}</small>` : ''}</span><span>${money(t.amount)}</span></div>`).join('') + `</div>`;
+  }
+
+  const hl = [];
+  if (d.biggest) hl.push(`Mayor gasto individual: <strong>${escapeHTML(d.biggest.title)}</strong> (${money(d.biggest.amount)}, ${fmtDateES(d.biggest.date)}).`);
+  if (d.peakDay && d.spec.type === 'monthly') hl.push(`Día con más gasto: <strong>${fmtDateES(d.peakDay.date)}</strong> (${money(d.peakDay.amount)}).`);
+  if (d.savingsRate !== null) hl.push(`Porcentaje de ingresos que no gastaste: <strong>${reportPctText(d.savingsRate)}</strong>.`);
+  if (d.prev) hl.push(`Frente a ${escapeHTML(d.prev.label)}: ingresos ${money(d.prev.ingresos)} → ${money(d.ingresos)}, egresos ${money(d.prev.egresos)} → ${money(d.egresos)}.`);
+  if (d.aportes > 0 || d.usos > 0) hl.push(`Metas de ahorro: aportaste ${money(d.aportes)}${d.usos > 0 ? ` y usaste ${money(d.usos)}` : ''} en este período. Total ahorrado hoy: ${money(d.totalSaved)}.`);
+  if (d.debtIn > 0 || d.debtOut > 0) hl.push(`Movimientos de deudas y préstamos: entradas ${money(d.debtIn)}, salidas ${money(d.debtOut)}.`);
+  if (hl.length) html += `<div class="card"><h3 style="margin-top:0;">⭐ Destacados</h3>${hl.map(t => `<div class="insight">${t}</div>`).join('')}</div>`;
+
+  if (d.byMonth.length) {
+    html += `<div class="card"><h3 style="margin-top:0;">📅 Mes a mes</h3>
+      <div class="amort-table-wrap"><table class="amort-table"><thead><tr><th>Mes</th><th>Ingresos</th><th>Egresos</th><th>Balance</th></tr></thead><tbody>` +
+      d.byMonth.map(m => `<tr><td>${escapeHTML(m.label.split(' ')[0])}</td><td>${money(m.ingresos)}</td><td>${money(m.egresos)}</td><td style="color:${m.balance >= 0 ? '#22c55e' : '#ef4444'};">${money(m.balance)}</td></tr>`).join('') +
+      `</tbody></table></div></div>`;
+  }
+
+  html += `<div class="rep-note" style="padding:0 0.3rem 1rem;">Informe orientativo generado con los datos que registraste. No es un documento tributario.</div>`;
+  return html;
+}
+
+function pdfSafe(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/[\u2013\u2014]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2212/g, '-').replace(/\u2264/g, '<=').replace(/\u2192/g, '->').replace(/\u00D7/g, 'x').replace(/\u00A0/g, ' ')
+    .replace(/[^\u0020-\u007E\u00A1-\u00FF]/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+async function downloadReportPDF() {
+  const lib = window.jspdf && window.jspdf.jsPDF;
+  if (!lib) { showToast('No se pudo cargar el generador de PDF. Cierra y vuelve a abrir la app.', 'error'); return; }
+  if (!reportState.key) { showToast('Elige primero un período.', 'warn'); return; }
+  const d = buildReportData(reportState.type, reportState.key);
+  const doc = new lib({ unit: 'pt', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const M = 40, CW = W - 2 * M;
+  let y = 0;
+  const T = (s, x, yy, o) => doc.text(pdfSafe(s), x, yy, o);
+  const ensure = h => { if (y + h > H - 50) { doc.addPage(); y = M; } };
+  const section = title => {
+    ensure(40); y += 10;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(15, 23, 42); T(title, M, y);
+    y += 6; doc.setDrawColor(203, 213, 225); doc.line(M, y, W - M, y); y += 15;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+  };
+  const para = (text, rgb) => {
+    doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor.apply(doc, rgb || [51, 65, 85]);
+    doc.splitTextToSize(pdfSafe(text), CW).forEach(line => { ensure(15); T(line, M, y); y += 14; });
+    y += 3;
+  };
+  const trunc = (s, n) => { s = pdfSafe(s); return s.length > n ? s.slice(0, n - 1) + '...' : s; };
+
+  // Encabezado
+  doc.setFillColor(2, 6, 23); doc.rect(0, 0, W, 88, 'F');
+  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(20); T('Reporte financiero', M, 40);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(12); T(`${d.spec.type === 'semester' ? 'Semestral' : 'Mensual'}: ${d.spec.label}`, M, 62);
+  doc.setFontSize(9); doc.setTextColor(148, 163, 184); T(`Del ${fmtDateES(d.spec.start)} al ${fmtDateES(d.spec.end)}  |  ${d.count} movimientos`, M, 78);
+  y = 112;
+
+  // Indicadores
+  const kp = [
+    ['Ingresos', money(d.ingresos), [22, 163, 74]],
+    ['Egresos', money(d.egresos), [220, 38, 38]],
+    ['Balance del período', money(d.balance), d.balance >= 0 ? [37, 99, 235] : [220, 38, 38]],
+    ['Gasto promedio diario', money(d.avgDaily), [71, 85, 105]]
+  ];
+  const bw = (CW - 30) / 4;
+  kp.forEach((k, i) => {
+    const x = M + i * (bw + 10);
+    doc.setFillColor(241, 245, 249); doc.roundedRect(x, y, bw, 54, 6, 6, 'F');
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139); T(k[0], x + 8, y + 17);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor.apply(doc, k[2]); T(k[1], x + 8, y + 39);
+  });
+  y += 70;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100, 116, 139);
+  T('Ingresos y egresos no incluyen dinero de préstamos ni pagos de deudas (se muestran aparte).', M, y); y += 8;
+
+  if (d.insights.length) {
+    section('Observaciones');
+    d.insights.forEach(t => para('- ' + t));
+  }
+
+  if (d.cats.length) {
+    section('Dónde más gastaste (por categoría)');
+    d.cats.slice(0, 8).forEach(c => {
+      ensure(22);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(51, 65, 85);
+      T(trunc(c.name, 26), M, y + 9);
+      const bx = M + 160, bmax = CW - 160 - 120;
+      doc.setFillColor(226, 232, 240); doc.rect(bx, y, bmax, 10, 'F');
+      doc.setFillColor(59, 130, 246); doc.rect(bx, y, Math.max(1, bmax * c.pct / 100), 10, 'F');
+      T(`${money(c.amount)}  (${reportPctText(c.pct)})`, W - M, y + 9, { align: 'right' });
+      y += 20;
+    });
+  }
+
+  if (d.titles.length) {
+    section('En qué gastaste más (por título)');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(100, 116, 139);
+    T('Título', M, y); T('Veces', M + 300, y); T('Total', W - M - 70, y, { align: 'right' }); T('%', W - M, y, { align: 'right' });
+    y += 13; doc.setFont('helvetica', 'normal'); doc.setTextColor(51, 65, 85);
+    d.titles.forEach(t => {
+      ensure(16);
+      T(trunc(t.name, 46), M, y); T(String(t.count), M + 300, y);
+      T(money(t.amount), W - M - 70, y, { align: 'right' }); T(reportPctText(t.pct), W - M, y, { align: 'right' });
+      y += 15;
+    });
+  }
+
+  if (d.byMonth.length) {
+    section('Mes a mes');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(100, 116, 139);
+    T('Mes', M, y); T('Ingresos', M + 230, y, { align: 'right' }); T('Egresos', M + 360, y, { align: 'right' }); T('Balance', W - M, y, { align: 'right' });
+    y += 13; doc.setFont('helvetica', 'normal');
+    d.byMonth.forEach(m => {
+      ensure(16);
+      doc.setTextColor(51, 65, 85); T(m.label.split(' ')[0], M, y);
+      T(money(m.ingresos), M + 230, y, { align: 'right' }); T(money(m.egresos), M + 360, y, { align: 'right' });
+      if (m.balance < 0) doc.setTextColor(220, 38, 38); else doc.setTextColor(22, 163, 74);
+      T(money(m.balance), W - M, y, { align: 'right' });
+      y += 15;
+    });
+  }
+
+  const hl = [];
+  if (d.biggest) hl.push(`Mayor gasto individual: ${d.biggest.title} (${money(d.biggest.amount)}, ${fmtDateES(d.biggest.date)}).`);
+  if (d.peakDay && d.spec.type === 'monthly') hl.push(`Día con más gasto: ${fmtDateES(d.peakDay.date)} (${money(d.peakDay.amount)}).`);
+  if (d.savingsRate !== null) hl.push(`Porcentaje de ingresos que no gastaste: ${reportPctText(d.savingsRate)}.`);
+  if (d.prev) hl.push(`Frente a ${d.prev.label}: ingresos ${money(d.prev.ingresos)} -> ${money(d.ingresos)}, egresos ${money(d.prev.egresos)} -> ${money(d.egresos)}.`);
+  if (d.aportes > 0 || d.usos > 0) hl.push(`Metas de ahorro: aportaste ${money(d.aportes)}${d.usos > 0 ? ` y usaste ${money(d.usos)}` : ''} en este período. Total ahorrado hoy: ${money(d.totalSaved)}.`);
+  if (d.debtIn > 0 || d.debtOut > 0) hl.push(`Deudas y préstamos: entradas ${money(d.debtIn)}, salidas ${money(d.debtOut)}.`);
+  if (hl.length) { section('Destacados'); hl.forEach(t => para('- ' + t)); }
+
+  // Pie de página
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(148, 163, 184);
+    T(`Generado por Finanzas Personales el ${fmtDateES(todayLocalISO())}. Informe orientativo, no es un documento tributario.`, M, H - 24);
+    T(`Página ${p} de ${pages}`, W - M, H - 24, { align: 'right' });
+  }
+
+  const ok = await saveFileCrossPlatform(`reporte_${d.spec.key}.pdf`, doc.output('blob'));
+  if (ok && isNativeApp() === false) showToast('PDF descargado.', 'ok', 3500);
+}
+
+function markReportSeen(type, key) {
+  const spec = getReportSpec(type, key);
+  if (spec.end >= todayLocalISO()) return; // el período en curso aún no cuenta como "revisado"
+  const k = `${type}:${key}`;
+  if (!db.reports.generated[k]) {
+    db.reports.generated[k] = todayLocalISO();
+    persistDB();
+    renderReportBanner();
+  }
+}
+
+function populateReportPeriods() {
+  const typeSel = document.getElementById('reportType');
+  const perSel = document.getElementById('reportPeriod');
+  if (!typeSel || !perSel) return;
+  typeSel.value = reportState.type;
+  const nowKey = todayLocalISO().slice(0, 7);
+  const keys = new Set();
+  if (reportState.type === 'monthly') {
+    keys.add(nowKey);
+    db.movements.forEach(m => keys.add(m.date.slice(0, 7)));
+    if (reportState.key && /^\d{4}-\d{2}$/.test(reportState.key)) keys.add(reportState.key);
+  } else {
+    const semOf = k => `${k.slice(0, 4)}-S${Number(k.slice(5, 7)) <= 6 ? 1 : 2}`;
+    keys.add(semOf(nowKey));
+    db.movements.forEach(m => keys.add(semOf(m.date.slice(0, 7))));
+    if (reportState.key && /^\d{4}-S[12]$/.test(reportState.key)) keys.add(reportState.key);
+  }
+  const sorted = Array.from(keys).sort().reverse();
+  const curSpec = k => getReportSpec(reportState.type, k);
+  perSel.innerHTML = sorted.map(k => {
+    const s = curSpec(k);
+    const open = s.end >= todayLocalISO();
+    return `<option value="${k}">${escapeHTML(s.label)}${open ? ' (en curso)' : ''}</option>`;
+  }).join('');
+  if (!keys.has(reportState.key)) {
+    const pm = prevMonthKeyOf(nowKey);
+    if (reportState.type === 'monthly') reportState.key = keys.has(pm) ? pm : nowKey;
+    else reportState.key = sorted[1] || sorted[0];
+  }
+  perSel.value = reportState.key;
+}
+
+function renderReportView() {
+  const el = document.getElementById('reportContent');
+  if (!el) return;
+  populateReportPeriods();
+  if (!reportState.key) { el.innerHTML = ''; return; }
+  const d = buildReportData(reportState.type, reportState.key);
+  el.innerHTML = reportHTML(d);
+  markReportSeen(reportState.type, reportState.key);
+  renderReminderBox();
+}
+
+function onReportTypeChange() {
+  reportState.type = document.getElementById('reportType').value;
+  reportState.key = '';
+  renderReportView();
+}
+function onReportPeriodChange() {
+  reportState.key = document.getElementById('reportPeriod').value;
+  renderReportView();
+}
+
+function openReportFor(type, key) {
+  reportState = { type: type, key: key };
+  drawerNav('report');
+}
+
+// Aviso de "nuevo mes": banner llamativo + punto en el menú.
+function getPendingReports() {
+  const out = [];
+  const nowKey = todayLocalISO().slice(0, 7);
+  const hasMov = s => db.movements.some(m => m.date >= s.start && m.date <= s.end);
+  const pm = prevMonthKeyOf(nowKey);
+  const mSpec = getReportSpec('monthly', pm);
+  if (hasMov(mSpec) && !db.reports.generated['monthly:' + pm]) out.push({ type: 'monthly', key: pm, label: mSpec.label });
+  const mo = Number(nowKey.slice(5, 7)), yr = Number(nowKey.slice(0, 4));
+  if (mo === 1 || mo === 7) {
+    const sk = mo === 1 ? `${yr - 1}-S2` : `${yr}-S1`;
+    const sSpec = getReportSpec('semester', sk);
+    if (hasMov(sSpec) && !db.reports.generated['semester:' + sk]) out.push({ type: 'semester', key: sk, label: sSpec.label });
+  }
+  return out;
+}
+
+function renderReportBanner() {
+  const pending = getPendingReports();
+  ['navDot', 'drawerReportDot'].forEach(id => {
+    const dot = document.getElementById(id);
+    if (dot) dot.style.display = pending.length ? 'inline-block' : 'none';
+  });
+  const el = document.getElementById('reportBanner');
+  if (!el) return;
+  if (!pending.length || reportBannerHidden) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="report-banner" role="alert">
+      <div class="report-banner-text">
+        <strong>📄 ¡Empezó un nuevo mes!</strong>
+        <span>Es buen momento para revisar tu reporte: ${pending.map(p => escapeHTML(p.label)).join(' y ')}.</span>
+      </div>
+      <div class="report-banner-actions">
+        ${pending.map(p => `<button onclick="openReportFor('${p.type}','${p.key}')">Ver ${p.type === 'semester' ? 'semestral' : 'mensual'}</button>`).join('')}
+        <button class="ghost" onclick="hideReportBanner()">Ahora no</button>
+      </div>
+    </div>`;
+}
+function hideReportBanner() { reportBannerHidden = true; renderReportBanner(); }
+
+// ── Recordatorio mensual (solo app Android) ─────────────────
+const REMINDER_ID = 1001;
+
+async function setMonthlyReminder(enable, silent) {
+  const LN = getNativePlugin('LocalNotifications');
+  if (!LN) {
+    if (!silent) showToast('Los recordatorios del teléfono solo funcionan en la app Android. En el navegador verás el aviso dentro de la app.', 'info', 7000);
+    return false;
+  }
+  try {
+    if (!enable) { await LN.cancel({ notifications: [{ id: REMINDER_ID }] }); return true; }
+    let perm = await LN.checkPermissions();
+    if (perm.display !== 'granted') {
+      if (silent) return false;
+      perm = await LN.requestPermissions();
+    }
+    if (perm.display !== 'granted') {
+      showToast('Sin permiso de notificaciones no puedo recordarte. Puedes activarlo en los ajustes del teléfono.', 'warn', 7000);
+      return false;
+    }
+    await LN.cancel({ notifications: [{ id: REMINDER_ID }] });
+    await LN.schedule({
+      notifications: [{
+        id: REMINDER_ID,
+        title: 'Nuevo mes: revisa tus finanzas',
+        body: 'Es buen momento para ver tu reporte del mes anterior.',
+        schedule: { on: { day: 1, hour: 9, minute: 0 }, allowWhileIdle: true }
+      }]
+    });
+    return true;
+  } catch (e) {
+    console.error(e);
+    if (!silent) showToast('No se pudo programar el recordatorio.', 'error');
+    return false;
+  }
+}
+
+async function toggleReminder(checked) {
+  const ok = await setMonthlyReminder(checked, false);
+  if (ok) {
+    db.reminderEnabled = checked;
+    persistDB();
+    showToast(checked ? 'Listo: te recordaré el día 1 de cada mes a las 9:00 a. m.' : 'Recordatorio desactivado.', 'ok');
+  }
+  renderReminderBox();
+}
+
+function renderReminderBox() {
+  const box = document.getElementById('reminderBox');
+  if (!box) return;
+  if (isNativeApp()) {
+    box.innerHTML = `
+      <label class="reminder-row">
+        <input type="checkbox" ${db.reminderEnabled ? 'checked' : ''} onchange="toggleReminder(this.checked)" style="width:auto;margin:0;accent-color:#22c55e;" />
+        <span>🔔 Recordarme el día 1 de cada mes (9:00 a. m.)</span>
+      </label>`;
+  } else {
+    box.innerHTML = `<div class="rep-note">🔔 En la app Android puedes activar un recordatorio mensual. En el navegador verás un aviso aquí dentro cada mes nuevo.</div>`;
+  }
+}
+
+function initReminder() {
+  if (db.reminderEnabled && isNativeApp()) {
+    setMonthlyReminder(true, true).then(ok => { if (!ok) { db.reminderEnabled = false; persistDB(); } });
+  }
+}
+
+// ============================================================
+//  IMPORTAR — datos nuevos (metas, consejos, reportes)
+// ============================================================
+function mergeImportedExtras(imp, replace) {
+  if (replace) {
+    db.savingsGoals = Array.isArray(imp.savingsGoals) ? imp.savingsGoals : [];
+    db.tips = (imp.tips && Array.isArray(imp.tips.discovered))
+      ? { discovered: imp.tips.discovered, lastSpin: imp.tips.lastSpin || '' }
+      : { discovered: [], lastSpin: '' };
+    db.reports = (imp.reports && imp.reports.generated) ? { generated: imp.reports.generated } : { generated: {} };
+  } else {
+    ensureDBDefaults();
+    if (Array.isArray(imp.savingsGoals)) {
+      imp.savingsGoals.forEach(g => { if (!db.savingsGoals.some(x => String(x.id) === String(g.id))) db.savingsGoals.push(g); });
+    }
+    if (imp.tips && Array.isArray(imp.tips.discovered)) {
+      imp.tips.discovered.forEach(id => { if (!db.tips.discovered.includes(id)) db.tips.discovered.push(id); });
+      if ((imp.tips.lastSpin || '') > db.tips.lastSpin) db.tips.lastSpin = imp.tips.lastSpin;
+    }
+    if (imp.reports && imp.reports.generated) {
+      Object.keys(imp.reports.generated).forEach(k => { if (!db.reports.generated[k]) db.reports.generated[k] = imp.reports.generated[k]; });
+    }
+  }
+  ensureDBDefaults();
+}
+
+// ============================================================
+//  INICIALIZACIÓN V2
+// ============================================================
+function initV2() {
+  ensureDBDefaults();
+  // El gráfico arranca en el mes actual (ver populateMonthSelect)
+  populateMonthSelect();
+  renderChart();
+  renderSavingsGoals();
+  renderReportBanner();
+  updateDebtIncomeSelect();
+  initReminder();
+
+  const goalModal = document.getElementById('goalModal');
+  if (goalModal) goalModal.addEventListener('click', function (e) { if (e.target === this) closeGoalModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    const ob = document.getElementById('onboardingModal');
+    if (ob && ob.style.display === 'flex') closeOnboarding();
+    const gm = document.getElementById('goalModal');
+    if (gm && gm.style.display === 'flex') closeGoalModal();
+  });
+
+  setTimeout(maybeShowOnboarding, 350);
+
+  if ('serviceWorker' in navigator && !isNativeApp()) {
+    let hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController) showToast('Hay una versión nueva de la app. Ciérrala y ábrela de nuevo para usarla.', 'info', 9000);
+      hadController = true;
+    });
+  }
+}
+
+// ============================================================
+//  DEUDAS — "Cargar a" (que el egreso de una deuda también salga de los fondos de ingreso)
+// ============================================================
+
+// Opciones del selector "Cargar a" (fondos con saldo + ahorros de metas).
+function debtSourceOptionsHTML() {
+  let h = '<option value="">Cargar a:</option>';
+  db.incomeFunds.forEach(f => {
+    if (f.remaining > 0) h += `<option value="${f.id}">${escapeHTML(f.title)} ($${formatNumber(f.remaining)} disponibles)</option>`;
+  });
+  (db.savingsGoals || []).forEach(g => {
+    if (g.saved > 0) h += `<option value="goal-${g.id}">💰 Ahorro: ${escapeHTML(g.name)} ($${formatNumber(g.saved)})</option>`;
+  });
+  return h;
+}
+
+function updateDebtIncomeSelect() {
+  const s = document.getElementById('debtIncomeSource');
+  if (!s) return;
+  const prev = s.value;
+  s.innerHTML = debtSourceOptionsHTML();
+  if (Array.from(s.options).some(o => o.value === prev)) s.value = prev;
+}
+
+// Descuenta el egreso `movement` de los fondos de ingreso (y/o de una meta de ahorro),
+// igual que un egreso hecho desde el calendario. Devuelve false si la persona cancela;
+// en ese caso NO se modifica nada. `silent` evita preguntas (se usa al corregir datos antiguos).
+function chargeExpenseToSource(movement, sourceValue, silent) {
+  const amount = movement.amount;
+  sourceValue = String(sourceValue || '');
+  let goal = null;
+  if (sourceValue.startsWith('goal-')) {
+    goal = (db.savingsGoals || []).find(g => String(g.id) === sourceValue.slice(5));
+    if (!goal) { showToast('No encontré esa meta de ahorro.', 'error'); return false; }
+    if (amount > goal.saved + 0.005) {
+      alert(`La meta «${goal.name}» solo tiene $${formatNumber(goal.saved)} ahorrados. Elige otra fuente o un monto menor.`);
+      return false;
+    }
+    if (!silent && !isGoalAchieved(goal)) {
+      const pct = Math.floor(goalPct(goal));
+      const after = Math.floor(((goal.saved - amount) / goal.target) * 100);
+      if (!confirm(`¿Seguro que quieres usar tus ahorros de «${goal.name}»?\n\nAún no completas esta meta (llevas $${formatNumber(goal.saved)} de $${formatNumber(goal.target)}, ${pct}%).\nSi continúas, tu avance bajará a ${Math.max(0, after)}%.`)) return false;
+    }
+  }
+
+  // 1) Planear sin modificar nada
+  let available = db.incomeFunds.filter(f => f.remaining > 0);
+  const selected = (!goal && sourceValue) ? available.find(f => f.id === parseInt(sourceValue)) : null;
+  if (selected) available = [selected, ...available.filter(f => f !== selected)];
+  else available.sort((a, b) => b.remaining - a.remaining);
+  let rest = amount;
+  const plan = [];
+  for (const f of available) {
+    if (rest <= 0) break;
+    const take = Math.min(f.remaining, rest);
+    plan.push({ fund: f, take: take });
+    rest -= take;
+  }
+  if (rest > 0.005) {
+    if (!silent && !confirm(`No hay suficiente saldo para cubrir $${formatNumber(rest)} restante.\n¿Registrar como sobregiro?`)) return false;
+    movement.overspend = rest;
+  }
+
+  // 2) Aplicar
+  plan.forEach(p => { p.fund.remaining -= p.take; });
+  if (plan.length) movement.incomeSourceId = plan[0].fund.id;
+  if (!movement.overspend && plan.length) movement.fundsUsed = plan.map(p => ({ id: p.fund.id, amount: p.take }));
+  if (goal) {
+    movement.savingsGoalId = goal.id;
+    movement.savingsUsed = amount;
+    applyGoalUse(goal, movement);
+    showToast(`Se descontaron $${formatNumber(amount)} de «${goal.name}». Ahora llevas $${formatNumber(goal.saved)} de $${formatNumber(goal.target)} (${Math.floor(goalPct(goal))}%).`, 'info', 7000);
+  }
+  return true;
+}
+
+// Egresos de deudas hechos antes de esta mejora: bajaron el balance pero no los fondos de ingreso.
+function getUnchargedDebtExpenses() {
+  return db.movements.filter(m => m.type === 'egreso' && isDebtMovement(m) && !m.incomeSourceId && !m.overspend && !m.savingsGoalId);
+}
+
+function debtReconcileNoticeHTML() {
+  const list = getUnchargedDebtExpenses();
+  if (!list.length) return '';
+  const total = list.reduce((s, m) => s + m.amount, 0);
+  return `
+    <div class="debt-notice debt-notice-warn" style="margin-bottom:1rem;">
+      ⚠️ Hay <strong>${list.length}</strong> movimiento${list.length === 1 ? '' : 's'} de deudas (${money(total)}) que bajaron tu balance pero no se descontaron de estos ingresos. Por eso este detalle puede no coincidir con tu balance.
+      <button class="primary" onclick="reconcileDebtExpenses()" style="margin-top:0.6rem;">Corregir ahora</button>
+    </div>`;
+}
+
+function reconcileDebtExpenses() {
+  const list = getUnchargedDebtExpenses().sort((a, b) => a.date.localeCompare(b.date));
+  if (!list.length) return;
+  const total = list.reduce((s, m) => s + m.amount, 0);
+  if (!confirm(`Voy a descontar ${list.length} movimiento${list.length === 1 ? '' : 's'} de deudas (${money(total)}) de tus ingresos, empezando por el de mayor saldo.\n\nTu balance total NO cambia: solo se ajusta el detalle de ingresos. ¿Continuar?`)) return;
+  list.forEach(m => chargeExpenseToSource(m, '', true));
+  saveDB();
+  showIncomeDetails();
+  showToast('Listo: el detalle de ingresos ya coincide con tu balance.', 'ok');
+}

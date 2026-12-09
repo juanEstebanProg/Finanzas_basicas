@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Finanzas Personales</title>
   <link rel="stylesheet" href="styles.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="libs/chart.umd.min.js"></script>
+  <script>window.Chart || document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>');</script>
+  <script src="libs/jspdf.umd.min.js"></script>
   <link rel="manifest" href="/Finanzas_basicas/manifest.json">
   <meta name="theme-color" content="#020617">
 </head>
@@ -15,6 +17,7 @@
 
 <!-- ===================== HOME ===================== -->
 <div id="home" class="view active">
+  <div id="reportBanner"></div>
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;">
       <h3>Balance total</h3>
@@ -36,6 +39,7 @@
       <button onclick="toggleChartType()" class="secondary">Cambiar tipo</button>
     </div>
     <canvas id="expensesChart"></canvas>
+    <p id="chartEmptyMsg" style="display:none;color:#64748b;text-align:center;margin:0.8rem 0 0.2rem;font-size:0.9rem;"></p>
   </div>
   <button class="secondary" onclick="exportTXT()">Exportar</button>
   <button class="secondary" onclick="importTXT()">Importar</button>
@@ -151,6 +155,16 @@
     </select>
     <input type="text" id="debtAmount" placeholder="Monto capital" inputmode="decimal" oninput="formatInputNumber(event);updateInterestPreview()" />
     <input type="date" id="debtDate" />
+    <!-- Cargar a: de qué ingreso sale el dinero que presto -->
+    <div id="debtIncomeSourceWrap">
+      <select id="debtIncomeSource" aria-label="Cargar a"><option value="">Cargar a:</option></select>
+    </div>
+
+    <!-- Plazo estimado (para calcular el nivel de endeudamiento) -->
+    <div id="debtPlanWrap" style="display:none;">
+      <label class="field-label">Plazo estimado de pago (meses, opcional)</label>
+      <input type="number" id="debtPlanMonths" placeholder="Ej: 12 — sirve para avisarte si superas el 30% de tus ingresos" min="1" />
+    </div>
 
     <!-- Interest toggle -->
     <div class="interest-toggle">
@@ -383,6 +397,38 @@
   <div class="modal-content" id="predictionFormContent"></div>
 </div>
 
+<!-- ===================== METAS DE AHORRO ===================== -->
+<div id="savings" class="view">
+  <div class="pred-header-strip" style="background:linear-gradient(135deg,#0f172a,#0f2e2b);">
+    <div>
+      <div class="pred-header-title">🎯 Metas de ahorro</div>
+      <div class="pred-header-sub" style="color:#14b8a6;">Metas pequeñas, hábito grande</div>
+    </div>
+    <button class="pred-new-btn" onclick="openGoalModal()">+ Nueva</button>
+  </div>
+  <div id="savingsContent"></div>
+</div>
+
+<!-- ===================== REPORTES ===================== -->
+<div id="report" class="view">
+  <div class="pred-header-strip" style="background:linear-gradient(135deg,#0f172a,#1e1b4b);">
+    <div>
+      <div class="pred-header-title">📄 Reportes</div>
+      <div class="pred-header-sub" style="color:#818cf8;">Entiende a dónde se fue tu dinero</div>
+    </div>
+  </div>
+  <div class="card">
+    <select id="reportType" onchange="onReportTypeChange()" aria-label="Tipo de reporte">
+      <option value="monthly">Mensual</option>
+      <option value="semester">Semestral (ene-jun / jul-dic)</option>
+    </select>
+    <select id="reportPeriod" onchange="onReportPeriodChange()" aria-label="Período"></select>
+    <button class="primary" onclick="downloadReportPDF()">⬇️ Descargar PDF</button>
+    <div id="reminderBox"></div>
+  </div>
+  <div id="reportContent"></div>
+</div>
+
 <!-- ===================== CONSEJOS ===================== -->
 <div id="tips" class="view">
   <div class="pred-header-strip" style="background:linear-gradient(135deg,#0f172a,#1a2744);">
@@ -394,6 +440,26 @@
   <div id="tipsContent"></div>
 </div>
 
+<!-- Meta de ahorro modal -->
+<div id="goalModal" class="modal">
+  <div class="modal-content">
+    <h3>🎯 Nueva meta de ahorro</h3>
+    <input id="goalName" placeholder="Nombre (ej: Vacaciones, Fondo de emergencia)" maxlength="40" />
+    <input type="text" id="goalTarget" placeholder="¿Cuánto quieres ahorrar?" inputmode="decimal" oninput="formatInputNumber(event)" />
+    <p style="color:#64748b;font-size:0.8rem;margin:0.4rem 0;">Tip: una meta pequeña y alcanzable te da motivación para la siguiente. Tendrá hitos automáticos (10%, 25%, 50%, 75% y 100%).</p>
+    <button class="primary" onclick="saveGoal()">Crear meta</button>
+    <button onclick="closeGoalModal()" class="secondary" style="margin-top:0.4rem;width:100%;">Cancelar</button>
+  </div>
+</div>
+
+<!-- Guía de bienvenida -->
+<div id="onboardingModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="onboardingTitleSr">
+  <div class="modal-content">
+    <h2 id="onboardingTitleSr" class="sr-only">Guía de bienvenida</h2>
+    <div id="onboardingBody"></div>
+  </div>
+</div>
+
 <!-- ===================== NAV ===================== -->
 <nav>
   <button class="nav-main active" data-view="home" onclick="showView('home',this)">Resumen</button>
@@ -401,6 +467,7 @@
   <button class="nav-main" data-view="debts" onclick="showView('debts',this)">Deudas</button>
   <button class="nav-burger" onclick="toggleDrawer()" aria-label="Más opciones">
     <span></span><span></span><span></span>
+    <i id="navDot" class="nav-dot" style="display:none;"></i>
   </button>
 </nav>
 
@@ -411,11 +478,20 @@
   <button class="drawer-item" data-view="filter" onclick="drawerNav('filter')">
     <span class="drawer-icon">🔍</span> Filtros
   </button>
+  <button class="drawer-item" data-view="savings" onclick="drawerNav('savings')">
+    <span class="drawer-icon">🎯</span> Metas de ahorro
+  </button>
+  <button class="drawer-item" data-view="report" onclick="drawerNav('report')">
+    <span class="drawer-icon">📄</span> Reportes <i id="drawerReportDot" class="nav-dot inline" style="display:none;"></i>
+  </button>
   <button class="drawer-item" data-view="tips" onclick="drawerNav('tips')">
     <span class="drawer-icon">💡</span> Consejos financieros
   </button>
   <button class="drawer-item" data-view="predictions" onclick="drawerNav('predictions')">
     <span class="drawer-icon">📊</span> Proyecciones
+  </button>
+  <button class="drawer-item" onclick="closeDrawer();openOnboarding(true)">
+    <span class="drawer-icon">👋</span> Guía de bienvenida
   </button>
 </div>
 

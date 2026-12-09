@@ -777,3 +777,100 @@ details[open] > summary { margin-bottom: 0.5rem; }
 }
 .glossary-def strong { color: #c7d2fe; }
 .glossary-def em { color: #818cf8; font-style: normal; font-family: monospace; }
+
+/* ============================================================
+   VERSIÓN 2 — estilos nuevos (solo se añade; lo anterior no se toca)
+   ============================================================ */
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* Avisos (toast) */
+#toastBox { position:fixed; left:0; right:0; bottom:84px; z-index:900; display:flex; flex-direction:column; align-items:center; gap:0.5rem; padding:0 1rem; pointer-events:none; }
+.toast { pointer-events:auto; max-width:440px; width:100%; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-left:4px solid #60a5fa; border-radius:10px; padding:0.7rem 0.9rem; font-size:0.88rem; line-height:1.45; box-shadow:0 8px 24px rgba(0,0,0,.45); animation:toastIn .25s ease; }
+.toast-ok, .toast-success { border-left-color:#22c55e; }
+.toast-warn { border-left-color:#f59e0b; }
+.toast-error { border-left-color:#ef4444; }
+.toast-info { border-left-color:#60a5fa; }
+@keyframes toastIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+
+/* Punto de aviso */
+.nav-burger { position:relative; }
+.nav-dot { position:absolute; top:4px; right:2px; width:9px; height:9px; border-radius:50%; background:#f59e0b; box-shadow:0 0 0 0 rgba(245,158,11,.7); animation:dotPulse 1.8s infinite; }
+.nav-dot.inline { position:static; display:inline-block; margin-left:0.4rem; vertical-align:middle; }
+@keyframes dotPulse { 0% { box-shadow:0 0 0 0 rgba(245,158,11,.7);} 70% { box-shadow:0 0 0 8px rgba(245,158,11,0);} 100% { box-shadow:0 0 0 0 rgba(245,158,11,0);} }
+
+/* Banner de nuevo mes */
+.report-banner { background:linear-gradient(135deg,#b45309,#f59e0b); color:#1c1917; border-radius:14px; padding:0.9rem 1rem; margin-bottom:0.9rem; display:flex; flex-direction:column; gap:0.6rem; box-shadow:0 6px 18px rgba(245,158,11,.25); }
+.report-banner-text { display:flex; flex-direction:column; gap:0.15rem; font-size:0.9rem; }
+.report-banner-actions { display:flex; flex-wrap:wrap; gap:0.5rem; }
+.report-banner-actions button { background:#0f172a; color:#fef3c7; border:none; border-radius:8px; padding:0.45rem 0.8rem; font-weight:700; cursor:pointer; width:auto; margin:0; }
+.report-banner-actions button.ghost { background:transparent; color:#1c1917; border:1px solid rgba(28,25,23,.45); font-weight:600; }
+
+/* Guía de bienvenida */
+.ob-icon { width:64px; height:64px; border-radius:18px; display:flex; align-items:center; justify-content:center; font-size:2rem; margin:0 auto 0.8rem; }
+.ob-title { text-align:center; margin:0 0 0.5rem; font-size:1.2rem; }
+.ob-text { color:#cbd5e1; font-size:0.92rem; line-height:1.55; margin:0 0 0.6rem; }
+.ob-where { color:#94a3b8; font-size:0.82rem; background:#0f172a; border-radius:8px; padding:0.5rem 0.7rem; margin:0 0 0.8rem; }
+.ob-dots { display:flex; justify-content:center; gap:0.4rem; margin:0.4rem 0 0.8rem; }
+.ob-dot { width:8px; height:8px; border-radius:50%; background:#334155; }
+.ob-dot.on { background:#60a5fa; width:22px; border-radius:6px; }
+.ob-tip { font-size:0.82rem; color:#fde68a; background:#3a2e0a; border:1px solid #6b5316; border-radius:10px; padding:0.6rem 0.75rem; margin-bottom:0.9rem; line-height:1.45; }
+.ob-actions { display:flex; gap:0.5rem; }
+.ob-actions button { flex:1; margin:0; }
+.ob-skip { background:none; border:none; color:#64748b; width:100%; margin-top:0.6rem; font-size:0.85rem; cursor:pointer; text-decoration:underline; }
+
+/* Alertas de endeudamiento */
+.debt-notice { border-radius:10px; padding:0.65rem 0.8rem; font-size:0.85rem; line-height:1.45; margin-bottom:0.7rem; border:1px solid; }
+.debt-notice small { color:inherit; opacity:.8; }
+.debt-notice-warn { background:#3b1d0a; border-color:#9a3412; color:#fdba74; }
+.debt-notice-ok { background:#0b2e1a; border-color:#166534; color:#86efac; }
+.debt-notice-info { background:#0f2236; border-color:#1e4976; color:#93c5fd; }
+
+/* Metas de ahorro */
+.goal-card { margin-bottom:0.9rem; }
+.milestone-row { display:flex; flex-wrap:wrap; gap:0.35rem; margin:0.6rem 0 0.3rem; }
+.milestone-chip { font-size:0.72rem; padding:0.15rem 0.5rem; border-radius:999px; border:1px solid #334155; color:#64748b; }
+.goal-next { color:#94a3b8; font-size:0.82rem; margin-top:0.3rem; }
+.goal-hist { margin-top:0.7rem; font-size:0.82rem; color:#94a3b8; }
+.goal-hist summary { cursor:pointer; }
+.goal-hist-row { display:flex; justify-content:space-between; gap:0.5rem; padding:0.25rem 0; border-bottom:1px solid #1e293b; }
+
+/* Máquina de consejos */
+.slot-card { text-align:center; }
+.slot-sub { color:#94a3b8; font-size:0.85rem; margin:0.2rem 0 0.9rem; }
+.slot-machine { display:flex; justify-content:center; gap:0.6rem; background:#0b1220; border:2px solid #334155; border-radius:16px; padding:0.9rem; margin:0 auto 0.9rem; max-width:320px; }
+.slot-reel { width:76px; height:84px; display:flex; align-items:center; justify-content:center; font-size:2.4rem; background:#020617; border:1px solid #1e293b; border-radius:10px; }
+.slot-reel.spinning { filter:blur(1.2px); }
+.slot-reel.landed { border-color:#facc15; box-shadow:0 0 14px rgba(250,204,21,.35); }
+.slot-status { color:#94a3b8; font-size:0.85rem; margin-top:0.6rem; }
+.spin-win { color:#facc15; font-weight:700; margin:1rem 0 0.6rem; }
+.slot-card .tip-source { text-align:left; }
+@media (prefers-reduced-motion: reduce) { .nav-dot, .toast { animation:none; } .slot-reel.spinning { filter:none; } }
+
+/* Colección de consejos */
+.tip-source { color:#64748b; font-size:0.74rem; margin:0.6rem 0 0; font-style:italic; line-height:1.4; }
+.tip-locked { opacity:.75; margin-bottom:0.8rem; }
+.tip-locked p { color:#64748b; font-size:0.82rem; margin:0.4rem 0 0; }
+.tips-tabs { display:flex; gap:0.4rem; margin-top:0.8rem; }
+.tips-tabs button { flex:1; margin:0; padding:0.5rem; border-radius:8px; border:1px solid #334155; background:#0f172a; color:#94a3b8; font-size:0.82rem; cursor:pointer; }
+.tips-tabs button.on { background:#1e3a5f; color:#e2e8f0; border-color:#3b82f6; font-weight:600; }
+
+/* Filtros: borrar resultados */
+.filter-bulk { display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.6rem; color:#94a3b8; font-size:0.85rem; }
+.filter-bulk button { width:auto; margin:0; padding:0.4rem 0.8rem; }
+
+/* Reportes */
+.rep-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; margin-top:0.8rem; }
+.rep-kpi { background:#0f172a; border-radius:10px; padding:0.7rem; }
+.rep-kpi-l { color:#94a3b8; font-size:0.75rem; }
+.rep-kpi-v { font-size:1.1rem; font-weight:700; margin-top:0.15rem; word-break:break-word; }
+.rep-note { color:#64748b; font-size:0.78rem; margin-top:0.6rem; line-height:1.4; }
+.rep-bar-row { margin-bottom:0.7rem; }
+.rep-bar-top { display:flex; justify-content:space-between; gap:0.5rem; font-size:0.85rem; color:#cbd5e1; margin-bottom:0.25rem; }
+.rep-row { display:flex; justify-content:space-between; gap:0.6rem; padding:0.4rem 0; border-bottom:1px solid #1e293b; font-size:0.88rem; color:#cbd5e1; }
+.insight { color:#cbd5e1; font-size:0.88rem; line-height:1.5; padding:0.35rem 0; border-bottom:1px solid #1e293b; }
+.insight:last-child { border-bottom:none; }
+.reminder-row { display:flex; align-items:center; gap:0.6rem; margin-top:0.8rem; font-size:0.88rem; color:#cbd5e1; cursor:pointer; }
+
+/* Ajustes finales v2 */
+.slot-card .card { text-align:left; background:#0b1220; margin-top:0.4rem; }
+.primary:disabled { opacity:.45; cursor:not-allowed; filter:grayscale(.4); }
