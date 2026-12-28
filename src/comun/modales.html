@@ -1,0 +1,56 @@
+<!-- ===================== MODALS ===================== -->
+
+<!-- Movement detail modal -->
+<div id="movementModal" class="modal">
+  <div class="modal-content">
+    <h3 id="modalTitle">Movimientos</h3>
+    <div id="modalMovementsList"></div>
+    <button onclick="closeModal()" class="secondary" style="margin-top:1rem;width:100%;">Cerrar</button>
+  </div>
+</div>
+
+<!-- Income detail modal -->
+<div id="incomeDetailModal" class="modal">
+  <div class="modal-content">
+    <h3>Detalle de Ingresos</h3>
+    <div id="incomeDetailList"></div>
+    <button onclick="closeIncomeModal()" class="secondary" style="margin-top:1rem;width:100%;">Cerrar</button>
+  </div>
+</div>
+
+<!-- Start Period modal -->
+<div id="startPeriodModal" class="modal">
+  <div class="modal-content">
+    <h3 id="startPeriodTitle">Iniciar período</h3>
+    <p id="startPeriodDateRange" style="color:#94a3b8;font-size:0.9rem;margin-bottom:1rem;"></p>
+    <p style="color:#64748b;font-size:0.9rem;margin-bottom:0.5rem;">¿Cuánto recibiste este período?</p>
+    <input type="text" id="startPeriodAmount" placeholder="Monto recibido" inputmode="decimal" style="font-size:1.2rem;font-weight:700;" />
+    <input type="hidden" id="startPeriodNum" value="1" />
+    <button class="primary" onclick="confirmStartPeriod()" style="margin-top:0.8rem;font-size:1rem;">🚀 Confirmar</button>
+    <button onclick="closeStartPeriodModal()" class="secondary" style="margin-top:0.5rem;width:100%;">Cancelar</button>
+  </div>
+</div>
+
+<!-- Fixed Expense modal -->
+<div id="fixedExpenseModal" class="modal">
+  <div class="modal-content">
+    <h3>📌 Nuevo Gasto Fijo</h3>
+    <input id="fixedExpTitle" placeholder="Título (ej: Arriendo, Netflix)" />
+    <textarea id="fixedExpDesc" placeholder="Descripción (opcional)"></textarea>
+    <select id="fixedExpCategory" onchange="renderFixedSubCats()">
+      <option value="">Categoría (opcional)</option>
+    </select>
+    <select id="fixedExpSubCategory" style="display:none;">
+      <option value="">Subcategoría (opcional)</option>
+    </select>
+    <input type="text" id="fixedExpAmount" placeholder="Monto" inputmode="decimal" />
+    <label class="field-label" style="margin-top:0.5rem;">Frecuencia de pago</label>
+    <select id="fixedExpPeriod">
+      <option value="quincenal">Quincenal</option>
+      <option value="mensual">Mensual</option>
+    </select>
+    <button class="primary" onclick="saveFixedExpense()" style="margin-top:0.8rem;">Guardar gasto fijo</button>
+    <button onclick="closeFixedExpenseModal()" class="secondary" style="margin-top:0.5rem;width:100%;">Cancelar</button>
+  </div>
+</div>
+

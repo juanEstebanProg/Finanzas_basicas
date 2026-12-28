@@ -874,3 +874,33 @@ details[open] > summary { margin-bottom: 0.5rem; }
 /* Ajustes finales v2 */
 .slot-card .card { text-align:left; background:#0b1220; margin-top:0.4rem; }
 .primary:disabled { opacity:.45; cursor:not-allowed; filter:grayscale(.4); }
+
+.remind label{display:inline-flex;gap:.3rem;align-items:center;margin:0 .7rem .4rem 0;font-size:.85rem}
+.remind input{width:auto;margin:0}
+
+.plan-box{background:#0f172a;color:#e5e7eb;border:1px solid #334155;border-radius:16px;padding:.9rem;margin:.6rem 0}
+.plan-box label{font-size:.8rem;color:#94a3b8;display:block}
+.plan-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;align-items:end}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+.chips input{position:absolute;opacity:0;width:1px}
+.chips span{display:block;padding:.45rem .8rem;border-radius:999px;border:1px solid #334155;cursor:pointer}
+.chips input:checked+span{background:#22c55e;border-color:#22c55e;color:#052e16;font-weight:700}
+.plan-hero{background:linear-gradient(135deg,#1e3a8a,#0f766e);color:#fff;border-radius:16px;padding:1rem;margin:.6rem 0}
+.plan-hero strong{display:block;font-size:1.9rem}
+.plan-bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#0006;margin:.5rem 0}
+.plan-bar i{background:#4ade80}.plan-bar u{background:#fbbf24}
+.plan-stats{display:flex;justify-content:space-between;gap:.5rem;font-size:.75rem}
+.plan-stats b{display:block;font-size:.95rem}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}.dot.cap{background:#4ade80}.dot.int{background:#fbbf24}
+.plan-table summary{cursor:pointer;font-size:.85rem;margin:.4rem 0}
+.plan-table div{max-height:230px;overflow:auto}
+.plan-table table,.plan-sim table{width:100%;border-collapse:collapse;font-size:.75rem}
+.plan-table td,.plan-table th,.plan-sim td{padding:.3rem;text-align:right;border-bottom:1px solid #33415580}
+.plan-table .int{color:#f59e0b}
+.plan-sim{background:#0f172a;color:#e5e7eb;border:1px solid #22c55e;border-radius:12px;padding:.7rem;margin:.5rem 0}
+.plan-sim .save{color:#4ade80;font-weight:700;margin:.4rem 0}
+.plan-hint{font-size:.8rem;color:#94a3b8}
+
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;padding:0 1rem}
+.tile{background:linear-gradient(135deg,#1e3a8a,#0f766e);color:#fff;border-radius:14px;padding:.8rem;font-size:.75rem}
+.tile b{display:block;font-size:1.15rem}

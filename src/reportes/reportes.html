@@ -1,0 +1,20 @@
+<!-- ===================== REPORTES ===================== -->
+<div id="report" class="view">
+  <div class="pred-header-strip" style="background:linear-gradient(135deg,#0f172a,#1e1b4b);">
+    <div>
+      <div class="pred-header-title">📄 Reportes</div>
+      <div class="pred-header-sub" style="color:#818cf8;">Entiende a dónde se fue tu dinero</div>
+    </div>
+  </div>
+  <div class="card">
+    <select id="reportType" onchange="onReportTypeChange()" aria-label="Tipo de reporte">
+      <option value="monthly">Mensual</option>
+      <option value="semester">Semestral (ene-jun / jul-dic)</option>
+    </select>
+    <select id="reportPeriod" onchange="onReportPeriodChange()" aria-label="Período"></select>
+    <button class="primary" onclick="downloadReportPDF()">⬇️ Descargar PDF</button>
+    <div id="reminderBox"></div>
+  </div>
+  <div id="reportContent"></div>
+</div>
+

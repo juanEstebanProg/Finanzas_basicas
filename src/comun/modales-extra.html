@@ -1,0 +1,20 @@
+<!-- Meta de ahorro modal -->
+<div id="goalModal" class="modal">
+  <div class="modal-content">
+    <h3>🎯 Nueva meta de ahorro</h3>
+    <input id="goalName" placeholder="Nombre (ej: Vacaciones, Fondo de emergencia)" maxlength="40" />
+    <input type="text" id="goalTarget" placeholder="¿Cuánto quieres ahorrar?" inputmode="decimal" oninput="formatInputNumber(event)" />
+    <p style="color:#64748b;font-size:0.8rem;margin:0.4rem 0;">Tip: una meta pequeña y alcanzable te da motivación para la siguiente. Tendrá hitos automáticos (10%, 25%, 50%, 75% y 100%).</p>
+    <button class="primary" onclick="saveGoal()">Crear meta</button>
+    <button onclick="closeGoalModal()" class="secondary" style="margin-top:0.4rem;width:100%;">Cancelar</button>
+  </div>
+</div>
+
+<!-- Guía de bienvenida -->
+<div id="onboardingModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="onboardingTitleSr">
+  <div class="modal-content">
+    <h2 id="onboardingTitleSr" class="sr-only">Guía de bienvenida</h2>
+    <div id="onboardingBody"></div>
+  </div>
+</div>
+

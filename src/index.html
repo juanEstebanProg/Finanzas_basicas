@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finanzas Personales</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="libs/chart.umd.min.js"></script>
+  <script>window.Chart || document.write('<script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>');</script>
+  <script src="libs/jspdf.umd.min.js"></script>
+  <link rel="manifest" href="/Finanzas_basicas/manifest.json">
+  <meta name="theme-color" content="#020617">
+</head>
+<body>
+
+<header>Finanzas Personales</header>
+
+<!-- incluir: resumen/resumen.html -->
+<!-- incluir: calendario/calendario.html -->
+<!-- incluir: filtros/filtros.html -->
+<!-- incluir: deudas/deudas.html -->
+<!-- incluir: personas/personas.html -->
+<!-- incluir: estadisticas/estadisticas.html -->
+<!-- incluir: comun/modales.html -->
+<!-- incluir: proyecciones/proyecciones.html -->
+<!-- incluir: proyecciones/proyecciones-modales.html -->
+<!-- incluir: metas-ahorro/metas-ahorro.html -->
+<!-- incluir: reportes/reportes.html -->
+<!-- incluir: consejos/consejos.html -->
+<!-- incluir: comun/modales-extra.html -->
+<!-- ===================== NAV ===================== -->
+<nav>
+  <button class="nav-main active" data-view="home" onclick="showView('home',this)">Resumen</button>
+  <button class="nav-main" data-view="calendar" onclick="showView('calendar',this)">Calendario</button>
+  <button class="nav-main" data-view="debts" onclick="showView('debts',this)">Deudas</button>
+  <button class="nav-burger" onclick="toggleDrawer()" aria-label="Más opciones">
+    <span></span><span></span><span></span>
+    <i id="navDot" class="nav-dot" style="display:none;"></i>
+  </button>
+</nav>
+
+<!-- ===================== SIDE DRAWER ===================== -->
+<div id="drawerOverlay" onclick="closeDrawer()"></div>
+<div id="sideDrawer">
+  <div class="drawer-header">Más opciones</div>
+  <button class="drawer-item" data-view="filter" onclick="drawerNav('filter')">
+    <span class="drawer-icon">🔍</span> Filtros
+  </button>
+  <button class="drawer-item" data-view="savings" onclick="drawerNav('savings')">
+    <span class="drawer-icon">🎯</span> Metas de ahorro
+  </button>
+    <button class="drawer-item" data-view="people" onclick="showView('people',this)">👥 Personas</button>
+    <button class="drawer-item" data-view="stats" onclick="showView('stats',this)">📊 Estadísticas</button>
+  <button class="drawer-item" data-view="report" onclick="drawerNav('report')">
+    <span class="drawer-icon">📄</span> Reportes <i id="drawerReportDot" class="nav-dot inline" style="display:none;"></i>
+  </button>
+  <button class="drawer-item" data-view="tips" onclick="drawerNav('tips')">
+    <span class="drawer-icon">💡</span> Consejos financieros
+  </button>
+  <button class="drawer-item" data-view="predictions" onclick="drawerNav('predictions')">
+    <span class="drawer-icon">📊</span> Proyecciones
+  </button>
+  <button class="drawer-item" onclick="closeDrawer();openOnboarding(true)">
+    <span class="drawer-icon">👋</span> Guía de bienvenida
+  </button>
+</div>
+
+<!-- ===================== CATEGORIES MODAL ===================== -->
+<div id="categoriesModal" class="modal">
+  <div class="modal-content">
+    <h3>🏷️ Categorías</h3>
+    <p style="color:#64748b;font-size:0.85rem;margin-bottom:1rem;">Crea y gestiona tus categorías.</p>
+    <div style="display:flex;gap:0.5rem;margin-bottom:0.8rem;">
+      <input id="newCatName" placeholder="Nombre de categoría" style="flex:1;margin:0;" />
+      <button class="primary" onclick="addCategory()" style="width:auto;padding:0.5rem 1rem;margin:0;">+ Añadir</button>
+    </div>
+    <div id="catSubSection" style="display:none;margin-bottom:0.8rem;">
+      <div style="font-size:0.78rem;color:#64748b;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:0.4rem;">Subcategorías de: <span id="catSubParentName"></span></div>
+      <div style="display:flex;gap:0.5rem;">
+        <input id="newSubCatName" placeholder="Nombre de subcategoría" style="flex:1;margin:0;" />
+        <button class="primary" onclick="addSubCategory()" style="width:auto;padding:0.5rem 1rem;margin:0;">+ Añadir</button>
+      </div>
+      <button onclick="closeSubCatSection()" class="secondary" style="margin-top:0.4rem;font-size:0.78rem;">✕ Cerrar subcategorías</button>
+    </div>
+    <div id="categoriesList"></div>
+    <button onclick="closeCategoriesModal()" class="secondary" style="margin-top:1rem;width:100%;">Cerrar</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
