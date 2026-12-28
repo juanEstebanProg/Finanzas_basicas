@@ -1,6 +1,7 @@
 // Copia los archivos web a la carpeta "www" que Capacitor empaqueta dentro del APK.
 const fs = require('fs');
 const path = require('path');
+require('./unir'); // primero une las partes de src/
 
 const files = ['index.html', 'app.js', 'styles.css', 'manifest.json', 'sw.js', 'icon-192.png', 'icon-512.png'];
 const dirs = ['libs'];

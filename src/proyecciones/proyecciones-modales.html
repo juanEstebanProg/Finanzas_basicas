@@ -1,0 +1,41 @@
+<!-- ===================== PREDICTION NEW MODAL ===================== -->
+<div id="newPredictionModal" class="modal">
+  <div class="modal-content">
+    <h3 style="margin-bottom:0.3rem;">🔮 Nueva Predicción</h3>
+    <p style="color:#64748b;font-size:0.85rem;margin-bottom:1.2rem;">Elige el tipo de simulación</p>
+    <div class="pred-type-grid">
+      <button class="pred-type-btn" onclick="startPrediction('ahorro')">
+        <div class="pred-type-icon">🏦</div>
+        <div class="pred-type-name">Simulador de Ahorro</div>
+        <div class="pred-type-desc">¿Cuánto tendré en X meses?</div>
+      </button>
+      <button class="pred-type-btn" onclick="startPrediction('deuda')">
+        <div class="pred-type-icon">💳</div>
+        <div class="pred-type-name">Calculadora de Deuda</div>
+        <div class="pred-type-desc">Tabla de amortización y pagos</div>
+      </button>
+      <button class="pred-type-btn" onclick="startPrediction('meta')">
+        <div class="pred-type-icon">🎯</div>
+        <div class="pred-type-name">Meta Financiera</div>
+        <div class="pred-type-desc">¿Cuándo llego a mi objetivo?</div>
+      </button>
+      <button class="pred-type-btn" onclick="startPrediction('proyeccion')">
+        <div class="pred-type-icon">📊</div>
+        <div class="pred-type-name">Proyección Mensual</div>
+        <div class="pred-type-desc">Balance futuro mes a mes</div>
+      </button>
+      <button class="pred-type-btn" onclick="startPrediction('escenarios')">
+        <div class="pred-type-icon">⚖️</div>
+        <div class="pred-type-name">Comparar Escenarios</div>
+        <div class="pred-type-desc">¿Qué pasa si cambio algo?</div>
+      </button>
+    </div>
+    <button onclick="closeNewPredictionModal()" class="secondary" style="margin-top:1rem;width:100%;">Cancelar</button>
+  </div>
+</div>
+
+<!-- ===================== PREDICTION FORM MODAL ===================== -->
+<div id="predictionFormModal" class="modal">
+  <div class="modal-content" id="predictionFormContent"></div>
+</div>
+

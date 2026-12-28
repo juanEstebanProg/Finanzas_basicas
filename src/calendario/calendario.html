@@ -1,0 +1,65 @@
+<!-- ===================== CALENDAR ===================== -->
+<div id="calendar" class="view">
+
+  <!-- Mode selector -->
+  <div class="mode-selector-bar">
+    <span class="mode-label">Modo:</span>
+    <select id="calendarModeSelect" onchange="onCalendarModeChange()">
+      <option value="diario">📅 Diario</option>
+      <option value="quincenal">📆 Quincenal</option>
+      <option value="mensual">🗓️ Mensual</option>
+    </select>
+  </div>
+
+  <!-- DAILY calendar (shown when mode=diario) -->
+  <div id="dailyCalendarWrap">
+    <div class="card">
+      <div class="calendar-header">
+        <button onclick="prevMonth()">◀</button>
+        <h3 id="monthLabel"></h3>
+        <button onclick="nextMonth()">▶</button>
+      </div>
+      <div id="calendarGrid" class="calendar-grid"></div>
+    </div>
+  </div>
+
+  <!-- PERIOD view (shown when mode=quincenal/mensual) -->
+  <div id="periodCalendarWrap" style="display:none;"></div>
+
+  <!-- Fixed Expenses Section -->
+  <div class="card fixed-expenses-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.8rem;">
+      <h3 style="margin:0;">📌 Gastos Fijos</h3>
+      <button class="secondary" onclick="showAddFixedExpense()">+ Añadir</button>
+    </div>
+    <div id="fixedExpensesList"></div>
+  </div>
+
+  <!-- New movement form -->
+  <div class="card">
+    <h3 id="movementsTitle">📝 Registrar Movimiento</h3>
+    <input type="date" id="movDate" />
+    <select id="movType" onchange="toggleIncomeSelect()">
+      <option value="ingreso">Ingreso</option>
+      <option value="egreso">Egreso</option>
+    </select>
+    <select id="incomeSourceSelect" style="display:none;">
+      <option value="">Cargar a:</option>
+    </select>
+    <select id="movCategory" onchange="renderMovSubCats()">
+      <option value="">Categoría (opcional)</option>
+    </select>
+    <select id="movSubCategory" style="display:none;">
+      <option value="">Subcategoría (opcional)</option>
+    </select>
+    <div style="text-align:right;margin:-0.2rem 0 0.4rem;">
+      <button class="secondary" onclick="openCategoriesModal()" style="font-size:0.75rem;padding:0.25rem 0.6rem;">+ Gestionar categorías</button>
+    </div>
+    <input id="movTitle" placeholder="Título" />
+    <textarea id="movDesc" placeholder="Descripción (opcional)"></textarea>
+    <input type="text" id="movAmount" placeholder="Monto" inputmode="decimal" />
+    <button class="primary" onclick="addMovement()">Guardar</button>
+    <div id="dayMovements" class="day-movements"></div>
+  </div>
+</div>
+

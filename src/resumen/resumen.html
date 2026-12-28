@@ -1,0 +1,17 @@
+<!-- ===================== HOME ===================== -->
+<div id="home" class="view active">
+  <div id="reportBanner"></div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3>Balance total</h3>
+      <button class="secondary" onclick="showIncomeDetails()">Ver detalle</button>
+    </div>
+    <h2 id="balance">$0</h2>
+  </div>
+  <div id="summaryCards" style="padding:1rem;"></div>
+  <div id="homeDebts"></div>
+  <button class="secondary" onclick="exportTXT()">Exportar</button>
+  <button class="secondary" onclick="importTXT()">Importar</button>
+  <input type="file" id="fileInput" accept=".json" style="display:none" onchange="handleFileSelect(this)" />
+</div>
+

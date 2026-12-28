@@ -1,0 +1,23 @@
+<div id="stats" class="view">
+  <div id="statsTiles"></div>
+  <div class="card">
+    <h3>Gráfica de gastos</h3>
+    <div class="chart-controls">
+      <select id="chartMonthSelect" onchange="renderChart()">
+        <option value="">Todos los meses</option>
+      </select>
+      <select id="chartGroupBy" onchange="renderChart()">
+        <option value="title">Por título</option>
+        <option value="category">Por categoría</option>
+      </select>
+      <button onclick="toggleChartType()" class="secondary">Cambiar tipo</button>
+    </div>
+    <canvas id="expensesChart"></canvas>
+    <p id="chartEmptyMsg" style="display:none;color:#64748b;text-align:center;margin:0.8rem 0 0.2rem;font-size:0.9rem;"></p>
+  </div>
+  <div class="card"><h3>Ingresos y gastos (6 meses)</h3><canvas id="stFlow"></canvas></div>
+  <div class="card"><h3>Cómo va tu saldo del mes a mes</h3><canvas id="stBalance"></canvas></div>
+  <div class="card"><h3>Me deben y debo</h3><canvas id="stDebts"></canvas></div>
+  <div class="card"><h3>Ganancia por intereses y mora</h3><canvas id="stGain"></canvas></div>
+</div>
+

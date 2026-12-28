@@ -46,8 +46,8 @@ jobs:
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
 
       - name: Ícono de la app (usa icon-512.png)
-        continue-on-error: true
         run: |
+          command -v convert || { sudo apt-get update && sudo apt-get install -y imagemagick; }
           if [ -f icon-512.png ]; then
             rm -rf android/app/src/main/res/mipmap-anydpi-v26
             for spec in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do

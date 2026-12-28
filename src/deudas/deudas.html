@@ -1,0 +1,72 @@
+<!-- ===================== DEBTS ===================== -->
+<div id="debts" class="view">
+  <div class="card">
+    <h3>Nueva deuda / préstamo</h3>
+
+    <select id="debtType" onchange="toggleInterestFields()">
+      <option value="presto">Presté (yo presté dinero)</option>
+      <option value="mePrestaron">Me prestaron (me dieron un préstamo)</option>
+      <option value="meDeben">Me deben (sin salida de dinero)</option>
+      <option value="debo">Debo (sin entrada de dinero)</option>
+    </select>
+
+    <input id="debtPerson" placeholder="Persona" list="debtPeople" onchange="fillDebtPhone()" />
+    <datalist id="debtPeople"></datalist>
+    <input type="tel" id="debtPhone" placeholder="Celular (para WhatsApp)" />
+    <input id="debtTitle" placeholder="Título" />
+    <textarea id="debtDesc" placeholder="Descripción"></textarea>
+    <select id="debtCategory" onchange="renderDebtSubCats()">
+      <option value="">Categoría (opcional)</option>
+    </select>
+    <select id="debtSubCategory" style="display:none;">
+      <option value="">Subcategoría (opcional)</option>
+    </select>
+    <input type="text" id="debtAmount" placeholder="Monto capital" inputmode="decimal" oninput="formatInputNumber(event);updateInterestPreview()" />
+    <input type="date" id="debtDate" />
+    <label class="field-label">Fecha límite de pago (opcional)</label>
+    <input type="date" id="debtDue" />
+    <div id="debtRemind"></div>
+    
+    <!-- Cargar a: de qué ingreso sale el dinero que presto -->
+    <div id="debtIncomeSourceWrap">
+      <select id="debtIncomeSource" aria-label="Cargar a"><option value="">Cargar a:</option></select>
+    </div>
+
+    <!-- Plazo estimado (para calcular el nivel de endeudamiento) -->
+    <div id="debtPlanWrap" style="display:none;">
+      <label class="field-label">Plazo estimado de pago (meses, opcional)</label>
+      <input type="number" id="debtPlanMonths" placeholder="Ej: 12 — sirve para avisarte si superas el 30% de tus ingresos" min="1" />
+    </div>
+
+    <!-- Interest toggle -->
+    <div class="interest-toggle">
+      <label style="display:flex;align-items:center;gap:0.6rem;cursor:pointer;color:#94a3b8;">
+        <input type="checkbox" id="debtHasInterest" onchange="toggleInterestFields()" style="width:auto;margin:0;accent-color:#22c55e;" /> Intereses, cuotas y mora<span>¿Aplica interés?</span>
+      </label>
+    </div>
+
+    <!-- Interest fields -->
+    <div id="interestFields" class="plan-box" style="display:none">
+      <div id="rateWrap" class="plan-grid">
+        <label>Interés %<input type="number" id="debtInterestRate" min="0" step="0.1" placeholder="0 = sin interés"></label>
+        <label>La tasa es<select id="debtInterestPeriod"><option value="mensual">Mensual</option><option value="quincenal">Quincenal</option><option value="anual">Anual</option></select></label>
+      </div>
+      <div class="chips"><label><input type="radio" name="planType" value="fija" checked><span>Cuota fija</span></label><label><input type="radio" name="planType" value="interes" ><span>Solo interés</span></label><label><input type="radio" name="planType" value="capital" ><span>Capital fijo</span></label><label><input type="radio" name="planType" value="compuesto" ><span>Un solo pago compuesto</span></label></div>
+      <div class="plan-grid">
+        <label><span id="planNLabel">Cuotas</span><input type="number" id="planN" min="1" max="600" value="1"></label>
+        <label>Cada<select id="planFreq"><option value="mensual">Mes</option><option value="quincenal">15 días</option><option value="semanal">Semana</option><option value="diario">Día</option></select></label>
+      </div>
+      <label>Mora % mensual (opcional)<input type="number" id="planMora" min="0" step="0.1" placeholder="0"></label>
+      <input type="hidden" id="debtInterestType" value="simple"><input type="hidden" id="debtTermMonths">
+      <div id="interestPreview"></div>
+    </div>
+
+    <button class="primary" onclick="addDebt()">Guardar</button>
+  </div>
+
+  <div class="card">
+    <h3>Deudas y préstamos activos</h3>
+    <div id="debtList"></div>
+  </div>
+</div>
+

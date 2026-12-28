@@ -1,0 +1,21 @@
+<!-- ===================== FILTER ===================== -->
+<div id="filter" class="view">
+  <div class="card">
+    <h3>Filtrar movimientos</h3>
+    <input id="filterTitle" placeholder="Título" oninput="renderFiltered()" />
+    <input type="text" id="filterAmount" placeholder="Monto mínimo" oninput="renderFiltered()" inputmode="decimal" />
+    <select id="filterCategory" onchange="onFilterCatChange()">
+      <option value="">Todas las categorías</option>
+    </select>
+    <select id="filterSubCategory" style="display:none;" onchange="renderFiltered()">
+      <option value="">Todas las subcategorías</option>
+    </select>
+    <select id="filterType" onchange="renderFiltered()">
+      <option value="">Ingresos y egresos</option>
+      <option value="ingreso">Solo ingresos</option>
+      <option value="egreso">Solo egresos</option>
+    </select>
+    <div id="filterResults"></div>
+  </div>
+</div>
+
